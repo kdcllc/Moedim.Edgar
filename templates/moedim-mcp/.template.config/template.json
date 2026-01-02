@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "kdcllc",
+  "classifications": ["C#", ".NET", "MCP", "Console"],
+  "identity": "Moedim.Template.McpServer",
+  "name": "Moedim MCP Server",
+  "shortName": "moedim-mcp",
+  "sourceName": "Moedim.Mcp.Template",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "Author": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "kdcllc",
+      "replaces": "__AUTHOR__",
+      "description": "Author metadata"
+    },
+    "Company": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "King David Consulting LLC",
+      "replaces": "__COMPANY__",
+      "description": "Company metadata"
+    },
+    "RepositoryUrl": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "https://github.com/kdcllc/moedim-mcp-template",
+      "replaces": "__REPOSITORY_URL__",
+      "description": "Repository URL metadata"
+    },
+    "PackageDescription": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "A Moedim MCP server template.",
+      "replaces": "__PACKAGE_DESCRIPTION__",
+      "description": "NuGet package description"
+    },
+    "PackageId": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "Moedim.Mcp.Template",
+      "replaces": "__PACKAGE_ID__",
+      "description": "NuGet package id for the MCP server"
+    },
+    "SolutionName": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "Moedim.Mcp.Template.sln",
+      "replaces": "__SOLUTION_NAME__",
+      "description": "Solution file name used in CI workflows"
+    },
+    "ServerName": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "io.github.kdcllc/moedim-mcp-template",
+      "replaces": "__SERVER_NAME__",
+      "description": "MCP server name in server.json"
+    },
+    "ServerVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "1.0.0",
+      "replaces": "__SERVER_VERSION__",
+      "description": "MCP server version in server.json"
+    }
+  },
+  "primaryOutputs": [
+    {
+      "path": "src/Moedim.Mcp.Template/Moedim.Mcp.Template.csproj"
+    }
+  ],
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "exclude": [
+            "bin/**",
+            "obj/**",
+            "templates/**",
+            "**/.DS_Store"
+          ]
+        }
+      ]
+    }
+  ],
+  "postActions": [
+    {
+      "description": "Restore NuGet packages required by this project.",
+      "manualInstructions": [
+        {
+          "text": "Run 'dotnet restore'"
+        }
+      ],
+      "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
+      "args": {
+        "executable": "dotnet",
+        "args": "restore"
+      },
+      "continueOnError": true
+    }
+  ]
+}
