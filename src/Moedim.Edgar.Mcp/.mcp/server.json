@@ -2,17 +2,57 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "description": "MCP server for accessing SEC EDGAR filings and financial data. Provides tools to query company facts, concepts, and filings through the SEC's EDGAR database.",
   "name": "io.github.kdcllc/Moedim.Edgar",
-  "version": "1.0.0",
+  "version": "0.0.0-dev",
   "packages": [
     {
       "registryType": "nuget",
       "identifier": "Moedim.Edgar.Mcp",
-      "version": "1.0.0",
+      "version": "0.0.0-dev",
       "transport": {
         "type": "stdio"
       },
       "packageArguments": [],
-      "environmentVariables": []
+      "environmentVariables": [
+        {
+          "name": "EDGAR_EMAIL",
+          "description": "Contact email sent in the SEC User-Agent (SEC fair-access policy)",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "EDGAR_APP_NAME",
+          "description": "Application name sent in the SEC User-Agent",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "Moedim.Edgar.Mcp"
+        },
+        {
+          "name": "EDGAR_APP_VERSION",
+          "description": "Application version sent in the SEC User-Agent",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "1.0.0"
+        },
+        {
+          "name": "EDGAR_MAX_REQUESTS_PER_SECOND",
+          "description": "Maximum SEC requests per second (1-10; SEC fair-access limit is 10)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "8"
+        },
+        {
+          "name": "EDGAR_MAX_RETRY_COUNT",
+          "description": "Maximum attempts per SEC request for transient errors (HTTP 403 is never retried)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "3"
+        }
+      ]
     }
   ],
   "repository": {

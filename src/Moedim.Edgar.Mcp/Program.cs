@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moedim.Edgar.Mcp.Tools;
 using Moedim.Edgar.Mcp.Prompts;
+using Moedim.Edgar.Options;
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -34,4 +36,24 @@ builder.Services
     .WithTools<FilingDetailsTools>()
     .WithPrompts<EdgarPrompts>();
 
-await builder.Build().RunAsync();
+var app = builder.Build();
+
+// Validate options before the host starts, so bad configuration is reported without a stack trace.
+try
+{
+    _ = app.Services.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
+}
+catch (OptionsValidationException ex)
+{
+    foreach (var failure in ex.Failures)
+    {
+        await Console.Error.WriteLineAsync(
+            $"Moedim.Edgar.Mcp configuration error: {failure} Check EDGAR_EMAIL, EDGAR_APP_NAME, EDGAR_APP_VERSION and EDGAR_MAX_REQUESTS_PER_SECOND.");
+    }
+
+    app.Dispose();
+    return 1;
+}
+
+await app.RunAsync();
+return 0;

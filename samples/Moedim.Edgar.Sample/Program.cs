@@ -1,10 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 using Moedim.Edgar.Models.Fillings;
 
 var host = Host.CreateDefaultBuilder(args)
+    // The sample reports errors itself, so library and HTTP pipeline logs are turned off.
+    .ConfigureLogging(logging => logging.ClearProviders())
     .ConfigureServices((context, services) =>
     {
         services.AddSecEdgar(options =>
