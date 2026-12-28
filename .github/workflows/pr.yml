@@ -6,7 +6,8 @@ name: "PR CI"
 on:
   # Triggers the workflow on push or pull request events but only for the master branch
   pull_request:
-    branches: [master, dev]
+    branches: [master]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 env:
   configuration: Release
@@ -29,6 +30,15 @@ jobs:
       - uses: actions/setup-dotnet@v3
         with:
           dotnet-version: "10.0.x"
+
+      - name: Require CHANGELOG update
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          changed="$(git diff --name-only origin/${{ github.base_ref }}...HEAD)"
+          if echo "$changed" | grep -qE '^(src|samples)/' && ! echo "$changed" | grep -qx 'CHANGELOG.md'; then
+            echo "::error::Product code changed but CHANGELOG.md was not updated (add an entry, or label the PR skip-changelog)"
+            exit 1
+          fi
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.solution }} -v quiet

@@ -43,6 +43,21 @@ public class FactDataPoint
     public DateTime Filed { get; set; }
 
     /// <summary>
+    /// Gets or sets the accession number of the filing this data came from
+    /// </summary>
+    public string? AccessionNumber { get; set; }
+
+    /// <summary>
+    /// Gets or sets the calendar frame SEC assigned to this data point (e.g., CY2019Q1I), if any
+    /// </summary>
+    public string? Frame { get; set; }
+
+    /// <summary>
+    /// Gets or sets the unit of measure, taken from the enclosing units property (e.g., USD, USD-per-shares)
+    /// </summary>
+    public string? Unit { get; set; }
+
+    /// <summary>
     /// Parses a JObject into a FactDataPoint instance
     /// </summary>
     /// <param name="jo">The JSON object to parse</param>
@@ -101,6 +116,8 @@ public class FactDataPoint
             {
                 dataPoint.Filed = DateTime.Parse(val_filed.ToString(), System.Globalization.CultureInfo.InvariantCulture);
             }
+            if (jo.TryGetValue("accn", out var val_accn) && val_accn.Type != JTokenType.Null) { dataPoint.AccessionNumber = val_accn.ToString(); }
+            if (jo.TryGetValue("frame", out var val_frame) && val_frame.Type != JTokenType.Null) { dataPoint.Frame = val_frame.ToString(); }
 
             return dataPoint;
         }

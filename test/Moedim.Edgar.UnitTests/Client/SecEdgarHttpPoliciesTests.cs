@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Options;
 using Polly;
@@ -26,7 +27,7 @@ public class SecEdgarHttpPoliciesTests
     private ResiliencePipeline<HttpResponseMessage> BuildPipeline(SecEdgarOptions options)
     {
         var builder = new ResiliencePipelineBuilder<HttpResponseMessage>();
-        SecEdgarHttpPolicies.ConfigureRetry(builder, options, _loggerMock.Object);
+        SecEdgarHttpPolicies.ConfigureRetry(builder, options, _loggerMock.Object, TimeProvider.System);
         return builder.Build();
     }
 
@@ -76,7 +77,7 @@ public class SecEdgarHttpPoliciesTests
         using var retryAfterResponse = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         retryAfterResponse.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, retryAfterResponse, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, retryAfterResponse, _options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromSeconds(5));
     }
@@ -86,7 +87,7 @@ public class SecEdgarHttpPoliciesTests
     {
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options, TimeProvider.System);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
@@ -102,7 +103,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(500));
     }
@@ -174,7 +175,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(3, response, options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(1800));
     }
@@ -183,7 +184,7 @@ public class SecEdgarHttpPoliciesTests
     public void ConfigureRetry_NullOptions_ThrowsArgumentNullException()
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            SecEdgarHttpPolicies.ConfigureRetry(new ResiliencePipelineBuilder<HttpResponseMessage>(), null!, _loggerMock.Object));
+            SecEdgarHttpPolicies.ConfigureRetry(new ResiliencePipelineBuilder<HttpResponseMessage>(), null!, _loggerMock.Object, TimeProvider.System));
 
         exception.ParamName.Should().Be("options");
     }
@@ -195,7 +196,7 @@ public class SecEdgarHttpPoliciesTests
 
         SecEdgarOptions? nullOptions = null;
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            SecEdgarHttpPolicies.ResolveDelay(1, response, nullOptions!));
+            SecEdgarHttpPolicies.ResolveDelay(1, response, nullOptions!, TimeProvider.System));
 
         exception.ParamName.Should().Be("options");
     }
@@ -215,7 +216,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(0, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(0, response, options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200)); // Should use attempt 1
     }
@@ -225,7 +226,7 @@ public class SecEdgarHttpPoliciesTests
     {
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(-5, response, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(-5, response, _options, TimeProvider.System);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
@@ -237,10 +238,23 @@ public class SecEdgarHttpPoliciesTests
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(futureDate);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options, TimeProvider.System);
 
         delay.Should().BeGreaterThan(TimeSpan.FromSeconds(4));
         delay.Should().BeLessThan(TimeSpan.FromSeconds(6));
+    }
+
+    [Fact(DisplayName = "ResolveDelay measures a Retry-After date against the TimeProvider")]
+    public void ResolveDelay_RetryAfterDate_UsesTimeProvider()
+    {
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(
+            timeProvider.GetUtcNow().AddSeconds(7));
+
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options, timeProvider);
+
+        delay.Should().Be(TimeSpan.FromSeconds(7));
     }
 
     [Fact(DisplayName = "ResolveDelay with past Retry-After date uses fallback")]
@@ -250,7 +264,7 @@ public class SecEdgarHttpPoliciesTests
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(pastDate);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options, TimeProvider.System);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
@@ -270,7 +284,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(5, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(5, response, options, TimeProvider.System);
 
         // When multiplier is infinity, the code detects it and returns baseDelay
         delay.Should().Be(TimeSpan.FromMilliseconds(200));
@@ -290,9 +304,9 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
-        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
-        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
+        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options, TimeProvider.System);
+        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options, TimeProvider.System);
+        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options, TimeProvider.System);
 
         delay1.Should().Be(TimeSpan.FromMilliseconds(200));
         delay2.Should().Be(TimeSpan.FromMilliseconds(200));
@@ -312,7 +326,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options, TimeProvider.System);
 
         // When all delays are zero or negative, code defaults to 1ms
         delay.Should().Be(TimeSpan.FromMilliseconds(1));
@@ -333,7 +347,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(2, response, options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200));
     }
@@ -353,9 +367,9 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
-        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
-        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
+        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options, TimeProvider.System);
+        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options, TimeProvider.System);
+        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options, TimeProvider.System);
 
         delay1.Should().Be(TimeSpan.FromMilliseconds(200)); // 200 * 1
         delay2.Should().Be(TimeSpan.FromMilliseconds(200)); // 200 * 1
@@ -377,7 +391,7 @@ public class SecEdgarHttpPoliciesTests
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options, TimeProvider.System);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200)); // First attempt, no backoff multiplication
     }

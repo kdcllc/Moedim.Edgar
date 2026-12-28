@@ -8,7 +8,6 @@ using Moedim.Edgar.Client.Impl;
 using Moedim.Edgar.Options;
 using Moedim.Edgar.Services;
 using Moedim.Edgar.Services.Impl;
-using Polly;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -66,6 +65,7 @@ public static class EdgarServiceCollectionExtensions
         services.TryAddTransient<IEdgarLatestFilingsService, EdgarLatestFilingsService>();
         services.TryAddTransient<IEdgarSearchService, EdgarSearchService>();
         services.TryAddTransient<IFilingDetailsService, FilingDetailsService>();
+        services.TryAddTransient<IFramesService, FramesService>();
         services.TryAddTransient<ISubmissionsService, SubmissionsService>();
 
         // Request pacing and 403 cooldown state is shared by every client instance
@@ -101,7 +101,8 @@ public static class EdgarServiceCollectionExtensions
         {
             var options = context.ServiceProvider.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
             var logger = context.ServiceProvider.GetRequiredService<ILogger<SecEdgarClient>>();
-            SecEdgarHttpPolicies.ConfigureRetry(builder, options, logger);
+            var timeProvider = context.ServiceProvider.GetRequiredService<TimeProvider>();
+            SecEdgarHttpPolicies.ConfigureRetry(builder, options, logger, timeProvider);
         });
 
         httpClientBuilder.AddHttpMessageHandler(sp => new SecEdgarRateLimitingHandler(

@@ -19,20 +19,24 @@ public class EdgarSearchCursorTests
     {
         _lookup.Setup(x => x.GetCikFromSymbolAsync("AAPL", It.IsAny<CancellationToken>()))
             .ReturnsAsync("0000320193");
-        _submissions.Setup(x => x.GetSubmissionsAsync(Cik, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CompanySubmissions
-            {
-                Filings = new SubmissionFilingsIndex
-                {
-                    Recent = new SubmissionFilingColumns
-                    {
-                        AccessionNumber = ["k-1", "q-1", "k-2", "k-3"],
-                        Form = ["8-K", "10-Q", "8-K", "8-K"],
-                        FilingDate = ["2024-04-01", "2024-03-01", "2024-02-01", "2024-01-01"]
-                    }
-                }
-            });
+        var recent = new SubmissionFilingColumns
+        {
+            AccessionNumber = ["k-1", "q-1", "k-2", "k-3"],
+            Form = ["8-K", "10-Q", "8-K", "8-K"],
+            FilingDate = ["2024-04-01", "2024-03-01", "2024-02-01", "2024-01-01"]
+        };
+        _submissions.Setup(x => x.GetAllFilingsAsync(Cik, It.IsAny<CancellationToken>()))
+            .Returns(() => ToAsync(recent.ToFilings(Cik)));
         _service = new EdgarSearchService(_submissions.Object, _lookup.Object);
+    }
+
+    private static async IAsyncEnumerable<SubmissionFiling> ToAsync(IEnumerable<SubmissionFiling> filings)
+    {
+        foreach (var filing in filings)
+        {
+            await Task.Yield();
+            yield return filing;
+        }
     }
 
     [Fact]

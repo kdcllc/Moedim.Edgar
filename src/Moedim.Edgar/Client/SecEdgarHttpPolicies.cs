@@ -17,11 +17,13 @@ internal static class SecEdgarHttpPolicies
     internal static void ConfigureRetry(
         ResiliencePipelineBuilder<HttpResponseMessage> builder,
         SecEdgarOptions options,
-        ILogger logger)
+        ILogger logger,
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         var effectiveRetryLimit = options.RetryCountOverride ?? options.MaxRetryCount;
         var retryCount = Math.Max(0, effectiveRetryLimit - 1);
@@ -35,7 +37,7 @@ internal static class SecEdgarHttpPolicies
             MaxRetryAttempts = retryCount,
             ShouldHandle = args => ValueTask.FromResult(IsRetryable(args.Outcome)),
             DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(
-                ResolveDelay(args.AttemptNumber + 1, args.Outcome.Result, options)),
+                ResolveDelay(args.AttemptNumber + 1, args.Outcome.Result, options, timeProvider)),
             OnRetry = args =>
             {
                 logger.LogWarning(
@@ -71,9 +73,11 @@ internal static class SecEdgarHttpPolicies
     internal static TimeSpan ResolveDelay(
         int attempt,
         HttpResponseMessage? response,
-        SecEdgarOptions options)
+        SecEdgarOptions options,
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         if (attempt < 1)
         {
             attempt = 1;
@@ -88,7 +92,7 @@ internal static class SecEdgarHttpPolicies
 
             if (retryAfter.Date is { } date)
             {
-                var delay = date - DateTimeOffset.UtcNow;
+                var delay = date - timeProvider.GetUtcNow();
                 if (delay > TimeSpan.Zero)
                 {
                     return delay;

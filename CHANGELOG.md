@@ -5,6 +5,24 @@ All notable changes to Moedim.Edgar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0]
+
+### Added
+
+- `ICompanyConceptService.QueryAsync(cik, taxonomy, tag)` and the `EdgarTaxonomy` constants (UsGaap, IfrsFull, Dei, Srt)
+- `IFramesService` / `FramesService` with `FramePeriod` and `FrameQuery` for the SEC XBRL Frames API
+- `FactDataPoint.AccessionNumber`, `Frame` and `Unit`
+- `Deduplicate()` for fact data points
+- MCP `get_frame` tool (the server now has 16 tools)
+- MCP `get_company_concept` parameters `taxonomy` and `deduplicate`; its output adds Unit, AccessionNumber and Frame
+
+### Changed
+
+- The two-argument `QueryAsync(cik, tag)` now validates the tag; a tag that does not match `\A[A-Za-z][A-Za-z0-9_]*\z` throws `ArgumentException`
+- `ICompanyConceptService` has a new member, which breaks external implementers of the interface (CS0535)
+- Retry-After date math uses the injected `TimeProvider`
+- Search reads filings through `ISubmissionsService.GetAllFilingsAsync`
+
 ## [2.0.0]
 
 ### Breaking Changes

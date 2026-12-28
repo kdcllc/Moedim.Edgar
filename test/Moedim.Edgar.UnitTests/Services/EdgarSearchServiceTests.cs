@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Moedim.Edgar.Models.Fillings;
 using Moedim.Edgar.Models.Submissions;
@@ -43,8 +44,31 @@ public class EdgarSearchServiceTests
                 .ReturnsAsync(overflow);
         }
 
-        _submissionsMock.Setup(x => x.GetSubmissionsAsync(Cik, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(document);
+        _submissionsMock.Setup(x => x.GetAllFilingsAsync(Cik, It.IsAny<CancellationToken>()))
+            .Returns((long cik, CancellationToken ct) => AllFilings(cik, document, ct));
+    }
+
+    // Mirrors the ISubmissionsService contract: an overflow file is requested only when enumeration reaches it
+    private async IAsyncEnumerable<SubmissionFiling> AllFilings(
+        long cik,
+        CompanySubmissions document,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var filing in document.Filings.Recent.ToFilings(cik))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return filing;
+        }
+
+        foreach (var file in document.Filings.Files)
+        {
+            var columns = await _submissionsMock.Object.GetOverflowFilingsAsync(file.Name, cancellationToken);
+            foreach (var filing in columns.ToFilings(cik))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return filing;
+            }
+        }
     }
 
     private static EdgarSearchQuery Query(int pageSize = 40) => new() { Symbol = "AAPL", PageSize = pageSize };
@@ -305,6 +329,32 @@ public class EdgarSearchServiceTests
 
         _submissionsMock.Verify(
             x => x.GetOverflowFilingsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact(DisplayName = "SearchAsync pulls at most one filing beyond the page")]
+    public async Task SearchAsync_FirstPage_PullsAtMostPageSizePlusOne()
+    {
+        var pulled = 0;
+
+        async IAsyncEnumerable<SubmissionFiling> CountingFilings()
+        {
+            for (var i = 1; i <= 100; i++)
+            {
+                pulled++;
+                await Task.Yield();
+                yield return new SubmissionFiling(
+                    Cik, Row(i).Accession, new DateTime(2023, 6, 15), null, null, "10-K", "", "", [], false, false);
+            }
+        }
+
+        _submissionsMock.Setup(x => x.GetAllFilingsAsync(Cik, It.IsAny<CancellationToken>()))
+            .Returns(CountingFilings());
+
+        var response = await _service.SearchAsync(Query(10));
+
+        pulled.Should().BeLessThanOrEqualTo(11);
+        response.Results.Should().HaveCount(10);
+        response.NextCursor.Should().NotBeNull();
     }
 
     [Fact(DisplayName = "SearchAllAsync continues into overflow files")]
