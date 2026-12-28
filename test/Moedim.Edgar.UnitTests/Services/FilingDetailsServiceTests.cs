@@ -52,6 +52,19 @@ public class FilingDetailsServiceTests : IDisposable
         exception.ParamName.Should().Be("documentsUrl");
     }
 
+    [Fact(DisplayName = "GetFilingDocumentAsync propagates access denied")]
+    public async Task GetFilingDocumentAsync_AccessDenied_Propagates()
+    {
+        // Only the first request is denied, so a swallowed exception would reach the fallback URL and succeed
+        _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("<html>document</html>");
+        _clientMock.Setup(x => x.GetAsync(It.Is<string>(u => u.Contains("cgi-bin/viewer")), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SecEdgarAccessDeniedException("denied", null, false, null));
+
+        await Assert.ThrowsAsync<SecEdgarAccessDeniedException>(() =>
+            _service.GetFilingDocumentAsync("0000320193-23-000077"));
+    }
+
     [Fact(DisplayName = "GetCikFromFilingAsync with valid URL returns CIK")]
     public async Task GetCikFromFilingAsync_ValidUrl_ReturnsCik()
     {

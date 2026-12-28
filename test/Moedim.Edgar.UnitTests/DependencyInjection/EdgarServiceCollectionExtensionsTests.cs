@@ -412,6 +412,15 @@ public class EdgarServiceCollectionExtensionsTests
         options.UserAgent.Should().Be("CustomAgent/1.0 admin@example.com");
     }
 
+    [Fact(DisplayName = "AddSecEdgar resolves the submissions service")]
+    public void AddSecEdgar_SubmissionsService_Resolves()
+    {
+        using var provider = BuildProvider();
+
+        provider.GetRequiredService<ISubmissionsService>()
+            .Should().BeOfType<Moedim.Edgar.Services.Impl.SubmissionsService>();
+    }
+
     private static ServiceProvider BuildProvider(
         Action<SecEdgarOptions>? configure = null,
         Dictionary<string, string?>? settings = null)
