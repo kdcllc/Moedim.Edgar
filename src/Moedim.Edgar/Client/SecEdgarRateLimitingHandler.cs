@@ -8,11 +8,26 @@ namespace Moedim.Edgar.Client;
 /// Token bucket shared by every SEC EDGAR request. A dedicated type, so a host application's own
 /// <see cref="RateLimiter"/> registration is never picked up.
 /// </summary>
-/// <param name="options">The SEC EDGAR options.</param>
-public sealed class SecEdgarRateLimiter(IOptions<SecEdgarOptions> options) : IDisposable, IAsyncDisposable
+public sealed class SecEdgarRateLimiter : IDisposable, IAsyncDisposable
 {
-    private readonly TokenBucketRateLimiter _limiter = CreateLimiter(
-        (options ?? throw new ArgumentNullException(nameof(options))).Value.MaxRequestsPerSecond);
+    private readonly RateLimiter _limiter;
+
+    /// <summary>
+    /// Creates the shared limiter from the configured request rate.
+    /// </summary>
+    /// <param name="options">The SEC EDGAR options.</param>
+    public SecEdgarRateLimiter(IOptions<SecEdgarOptions> options)
+        : this(CreateLimiter((options ?? throw new ArgumentNullException(nameof(options))).Value.MaxRequestsPerSecond))
+    {
+    }
+
+    /// <summary>
+    /// Wraps a limiter this instance owns and disposes. Lets tests drive time deterministically.
+    /// </summary>
+    internal SecEdgarRateLimiter(RateLimiter limiter)
+    {
+        _limiter = limiter ?? throw new ArgumentNullException(nameof(limiter));
+    }
 
     /// <summary>
     /// Waits for permission to send one request.

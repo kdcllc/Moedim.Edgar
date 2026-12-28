@@ -28,8 +28,8 @@ public class FramesService(
     /// <inheritdoc/>
     public async Task<FrameQuery> GetFrameAsync(string taxonomy, string tag, string unit, FramePeriod period, CancellationToken cancellationToken = default)
     {
-        CompanyConceptService.ValidateConcept(taxonomy, tag);
-        CompanyConceptService.ValidateSegment(unit, UnitPattern, nameof(unit));
+        EdgarPathValidator.ValidateConcept(taxonomy, tag);
+        EdgarPathValidator.ValidateSegment(unit, UnitPattern, nameof(unit));
 
         string code = period.ToString();
         if (code.Length == 0)

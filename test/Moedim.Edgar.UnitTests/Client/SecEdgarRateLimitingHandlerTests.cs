@@ -1,4 +1,5 @@
 using System.Net;
+using System.Threading.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moedim.Edgar.Client;
@@ -20,7 +21,17 @@ public sealed class SecEdgarRateLimitingHandlerTests : IDisposable
     [Fact]
     public async Task SendAsync_ThirdConcurrentRequestWithTwoPermits_WaitsForReplenishment()
     {
-        using var limiter = CreateLimiter(2);
+        // Manual replenishment: no timers, so the outcome never depends on the wall clock
+        var bucket = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = 2,
+            TokensPerPeriod = 2,
+            ReplenishmentPeriod = TimeSpan.FromTicks(1), // elapsed by the time TryReplenish runs; nothing waits on it
+            AutoReplenishment = false,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 1000
+        });
+        using var limiter = new SecEdgarRateLimiter(bucket);
         using var invoker = CreateInvoker(limiter);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)); // fail rather than hang
         using var first = new HttpRequestMessage(HttpMethod.Get, Url);
@@ -31,12 +42,14 @@ public sealed class SecEdgarRateLimitingHandlerTests : IDisposable
         var secondSend = invoker.SendAsync(second, timeout.Token);
         var thirdSend = invoker.SendAsync(third, timeout.Token);
 
+        await Task.WhenAll(firstSend, secondSend);
         thirdSend.IsCompleted.Should().BeFalse();
         limiter.GetStatistics()!.CurrentQueuedCount.Should().Be(1);
-        await Task.WhenAll(firstSend, secondSend);
         _mock.RequestCount.Should().Be(2);
 
-        (await thirdSend).StatusCode.Should().Be(HttpStatusCode.OK);
+        bucket.TryReplenish().Should().BeTrue();
+
+        (await thirdSend.WaitAsync(TimeSpan.FromSeconds(10))).StatusCode.Should().Be(HttpStatusCode.OK);
         _mock.RequestCount.Should().Be(3);
         limiter.GetStatistics()!.TotalSuccessfulLeases.Should().Be(3);
     }

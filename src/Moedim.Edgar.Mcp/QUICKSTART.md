@@ -32,8 +32,7 @@ Edit `%APPDATA%\Claude\claude_desktop_config.json`:
       "command": "Moedim.Edgar.Mcp",
       "env": {
         "EDGAR_APP_NAME": "ClaudeDesktop",
-        "EDGAR_APP_VERSION": "1.0.0",
-        "EDGAR_EMAIL": "your.email@example.com"
+        "EDGAR_EMAIL": "your.name@your-domain.com"
       }
     }
   }
@@ -50,8 +49,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
       "command": "Moedim.Edgar.Mcp",
       "env": {
         "EDGAR_APP_NAME": "ClaudeDesktop",
-        "EDGAR_APP_VERSION": "1.0.0",
-        "EDGAR_EMAIL": "your.email@example.com"
+        "EDGAR_EMAIL": "your.name@your-domain.com"
       }
     }
   }
@@ -68,8 +66,7 @@ Edit `~/.config/Claude/claude_desktop_config.json`:
       "command": "Moedim.Edgar.Mcp",
       "env": {
         "EDGAR_APP_NAME": "ClaudeDesktop",
-        "EDGAR_APP_VERSION": "1.0.0",
-        "EDGAR_EMAIL": "your.email@example.com"
+        "EDGAR_EMAIL": "your.name@your-domain.com"
       }
     }
   }
@@ -89,8 +86,7 @@ The `.vscode/mcp.json` file is already configured for local development:
       "args": ["run", "--project", "src/Moedim.Edgar.Mcp/Moedim.Edgar.Mcp.csproj"],
       "env": {
         "EDGAR_APP_NAME": "Moedim.Edgar.Mcp",
-        "EDGAR_APP_VERSION": "1.0.0",
-        "EDGAR_EMAIL": "user@example.com"
+        "EDGAR_EMAIL": "your.name@your-domain.com"
       }
     }
   }
@@ -149,11 +145,11 @@ See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 ## Environment Variables
 
 ### Required
-- `EDGAR_EMAIL` - Your contact email, sent to the SEC in the User-Agent. Declared required in [server.json](.mcp/server.json); if unset, the server falls back to a placeholder.
+- `EDGAR_EMAIL` - Your contact email, sent to the SEC in the User-Agent. Required: if unset, the server prints a configuration error and exits with code 1 (also declared required in [server.json](.mcp/server.json)).
 
 ### Optional
 - `EDGAR_APP_NAME` - Your application name for the SEC User-Agent (default: `Moedim.Edgar.Mcp`)
-- `EDGAR_APP_VERSION` - Your application version (default: `1.0.0`)
+- `EDGAR_APP_VERSION` - Your application version (default: the server version)
 - `EDGAR_MAX_REQUESTS_PER_SECOND` - Maximum SEC requests per second (default: 8, range: 1–10)
 - `EDGAR_MAX_RETRY_COUNT` - Maximum retry attempts (default: 3)
 

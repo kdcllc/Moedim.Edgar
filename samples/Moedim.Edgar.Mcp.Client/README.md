@@ -47,7 +47,7 @@ dotnet build -c Release
 ### Required Environment Variable
 
 ```bash
-export EDGAR_EMAIL="your.email@example.com"
+export EDGAR_EMAIL="your.name@your-domain.com"
 ```
 
 ### Optional Environment Variables
@@ -79,7 +79,7 @@ dotnet run -- list-tools
 
 **Output:**
 ```
-Found 17 tools:
+Found 16 tools:
 
 📦 get_cik_from_symbol
    Looks up a company's CIK (Central Index Key) from its trading symbol...
@@ -294,13 +294,14 @@ Testing Filing Details Tools with accession: 0000320193-23-000077
 
 ---
 
-## Available MCP Tools (17 total)
+## Available MCP Tools (16 total)
 
-### Company Data Tools (4)
+### Company Data Tools (5)
 - `get_cik_from_symbol` - Convert stock symbol to CIK
 - `get_company_facts` - Get all company financial facts
 - `get_company_concept` - Get specific financial concept data
 - `list_common_concepts` - List common XBRL concepts
+- `get_frame` - Get one fact per filer for a calendar period (XBRL Frames)
 
 ### Filing Search Tools (4)
 - `search_company_filings` - Search company filings by criteria
@@ -308,7 +309,7 @@ Testing Filing Details Tools with accession: 0000320193-23-000077
 - `get_next_filings_page` - Paginate search results
 - `list_common_form_types` - List common SEC form types
 
-### Filing Details Tools (9)
+### Filing Details Tools (7)
 - `get_filing_details` - Get comprehensive filing details
 - `get_cik_from_filing` - Extract CIK from accession number
 - `get_document_format_files` - List document files
@@ -316,7 +317,6 @@ Testing Filing Details Tools with accession: 0000320193-23-000077
 - `get_filing_document` - Download complete filing content
 - `preview_filing_sections` - Preview available sections
 - `get_filing_sections` - Retrieve specific sections
-- `get_primary_document_url` - Get primary document URL
 
 ## Available MCP Prompts (6 total)
 
@@ -399,7 +399,7 @@ The SEC requires a valid email in the User-Agent header.
 
 **Solution:**
 ```bash
-export EDGAR_EMAIL="your.email@example.com"
+export EDGAR_EMAIL="your.name@your-domain.com"
 ```
 
 ### JSON Argument Errors
@@ -499,9 +499,8 @@ This directory includes platform-specific example configurations:
       ],
       "env": {
         "EDGAR_APP_NAME": "MCP.Client",
-        "EDGAR_APP_VERSION": "1.0.0",
-        "EDGAR_EMAIL": "your.email@example.com",
-        "EDGAR_REQUEST_DELAY_MS": "100",
+        "EDGAR_EMAIL": "your.name@your-domain.com",
+        "EDGAR_MAX_REQUESTS_PER_SECOND": "8",
         "EDGAR_MAX_RETRY_COUNT": "3"
       }
     }
@@ -539,20 +538,20 @@ This directory includes platform-specific example configurations:
    - Update the `args` path to the absolute path of your `Moedim.Edgar.Mcp.dll`
    - Set `EDGAR_EMAIL` to your email address (required by SEC EDGAR)
    - Optionally adjust `EDGAR_APP_NAME` and `EDGAR_APP_VERSION`
-   - Optionally adjust rate limiting with `EDGAR_REQUEST_DELAY_MS` and `EDGAR_MAX_RETRY_COUNT`
+   - Optionally adjust rate limiting with `EDGAR_MAX_REQUESTS_PER_SECOND` (1-10, default 8) and `EDGAR_MAX_RETRY_COUNT` (0-10)
 
 ### Environment Variables
 
 #### Required
 
-- **`EDGAR_EMAIL`**: Your email address (SEC EDGAR compliance requirement)
+- **`EDGAR_EMAIL`**: Your email address (SEC EDGAR compliance requirement). The server exits with code 1 if it is unset.
 
 #### Optional
 
 - **`EDGAR_APP_NAME`**: Application name for user-agent (default: "Moedim.Edgar.Mcp")
-- **`EDGAR_APP_VERSION`**: Application version for user-agent (default: assembly version)
-- **`EDGAR_REQUEST_DELAY_MS`**: Delay between requests in milliseconds (default: 100)
-- **`EDGAR_MAX_RETRY_COUNT`**: Maximum retry attempts for failed requests (default: 3)
+- **`EDGAR_APP_VERSION`**: Application version for user-agent (default: the server version)
+- **`EDGAR_MAX_REQUESTS_PER_SECOND`**: Maximum SEC requests per second (1-10, default: 8)
+- **`EDGAR_MAX_RETRY_COUNT`**: Maximum retry attempts for failed requests (0-10, default: 3)
 
 ### Troubleshooting
 
@@ -583,7 +582,7 @@ This directory includes platform-specific example configurations:
 
 **Solutions**:
 
-- Increase `EDGAR_REQUEST_DELAY_MS` to 200 or higher
+- Lower `EDGAR_MAX_REQUESTS_PER_SECOND` (for example to 4)
 - Reduce concurrent request volume
 - Follow SEC EDGAR fair access guidelines
 
