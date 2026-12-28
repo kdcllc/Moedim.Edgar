@@ -2,10 +2,10 @@
 title: "Moedim.Edgar feature-completeness gap analysis"
 topic: library-completeness
 date: 2026-12-28
-status: ingested
+status: adopted
 recheck_by: 2027-06-30     # SEC endpoint status, MCP spec/SDK versions, form XML spec versions
 shipped_in: []
-goals: []
+goals: [edgar-2-0-foundations]
 supersedes: []
 memory: [20261228T143736Z-5579e073]
 ---
@@ -112,7 +112,7 @@ MCP resources/completions/HTTP.
 
 ## Decisions
 
-- **Adopted:** none yet. Awaiting the Phase 3 plan with the user.
+- **Adopted:** goal `edgar-2-0-foundations` (2.0 foundations): fair-access core (token-bucket limiter, every 403 opens a cooldown, never retried), ticker file lookup, submissions-JSON search with cursor paging, net10 + Http.Resilience, MCP SDK 2.5.0 with tool annotations, version-stamped server.json. User choices: 2.0 major, net10.0 only, foundations-only scope, STJ for new models only.
 - **Rejected:** paid/keyed APIs (sec-api) as dependencies (comparison only).
 
 ## Open questions

@@ -6,4 +6,4 @@ status changes.
 
 | Topic | Status | Date | Re-check by | Summary |
 |-------|--------|------|-------------|---------|
-| [library-completeness](library-completeness.md) | ingested | 2026-12-28 | 2027-06-30 | Gap analysis vs SEC APIs, peers, .NET 10 and MCP: replace cgi-bin scraping, fix fair access (403 retry), modernize stack, then Form 4/13F/frames/EFTS |
+| [library-completeness](library-completeness.md) | adopted | 2026-12-28 | 2027-06-30 | Gap analysis vs SEC APIs, peers, .NET 10 and MCP: replace cgi-bin scraping, fix fair access (403 retry), modernize stack, then Form 4/13F/frames/EFTS |
