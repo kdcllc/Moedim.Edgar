@@ -32,6 +32,6 @@
     <!-- Benchmarking Dependencies -->
     <PackageVersion Include="BenchmarkDotNet" Version="0.13.11" />
     <!-- Source Link -->
-    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.405" />
   </ItemGroup>
 </Project>
