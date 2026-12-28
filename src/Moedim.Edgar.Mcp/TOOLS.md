@@ -122,7 +122,7 @@ Get one XBRL fact per filer for a calendar period (SEC Frames API), to compare c
 
 **Returns:** `Taxonomy`, `Tag`, `Unit`, `Period`, `Label`, `Count` (number of data points reported by SEC) and `Data` (largest `Value` first), each with `Cik`, `EntityName`, `Location`, `Start`, `End`, `Value` and `AccessionNumber`
 
-An invalid argument returns an `Error: ...` text.
+An invalid argument returns an error result (`isError: true`) whose text contains `Error: …`.
 
 **Example:**
 
@@ -164,7 +164,7 @@ Search for a company's filings with flexible filtering options.
 - `NextCursor`: opaque token for `get_next_filings_page` (null on the last page)
 - `Filings`: each with `FormType`, `FilingDate`, `Description`, `AccessionNumber`, `DocumentsUrl`, `PrimaryDocumentUrl`, `InteractiveDataUrl`, `Items` and `IsXbrl`
 
-An invalid date or `ownership` value returns an `Error: ...` text.
+An invalid date or `ownership` value returns an error result (`isError: true`) whose text contains `Error: …`.
 
 **Example:**
 
@@ -208,7 +208,7 @@ Get the next page of search results from a previous search.
 
 - `cursor` (string, required): Opaque token taken from the `NextCursor` field of a previous result. Pass it unchanged; do not build or edit it.
 
-**Returns:** Next page of results, in the same shape as `search_company_filings`. An invalid cursor returns an `Error: Invalid search cursor...` text.
+**Returns:** Next page of results, in the same shape as `search_company_filings`. An invalid cursor returns an error result (`isError: true`) whose text contains `Error: Invalid search cursor`.
 
 **Example:**
 
@@ -452,23 +452,25 @@ Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdow
 
 Every tool declares a `title` and the MCP behavior hints `readOnlyHint: true`, `destructiveHint: false` and `idempotentHint: true`. `openWorldHint` is `true` for tools that call SEC EDGAR and `false` for `list_common_concepts` and `list_common_form_types`, which return static data.
 
-When SEC denies access, tools return an error text: either to set `EDGAR_APP_NAME` / `EDGAR_EMAIL` (undeclared automated tool), or the time until which the client is rate-limited.
+Failures are returned as MCP error results (`isError: true`) whose text contains `Error: …`. The SDK adds `An error occurred invoking '<tool>': ` in front of the message. Cancellation is not reported as a tool error.
+
+When SEC denies access, tools return an error result with this text: either to set `EDGAR_APP_NAME` / `EDGAR_EMAIL` (undeclared automated tool), or the time until which the client is rate-limited.
 
 ---
 
 ## 🔧 Configuration
 
-The MCP server requires SEC EDGAR configuration via environment variables:
+The MCP server requires SEC EDGAR configuration via environment variables. `EDGAR_EMAIL` is required: without it the server prints a configuration error and exits with code 1.
 
 ```bash
 # Required
-EDGAR_APP_NAME="Your App Name"
-EDGAR_APP_VERSION="1.0.0"
-EDGAR_EMAIL="your.email@example.com"
+EDGAR_EMAIL="your.name@your-domain.com"   # Contact email sent in the SEC User-Agent
 
 # Optional
-EDGAR_MAX_REQUESTS_PER_SECOND=8   # Max SEC requests per second (default: 8, range: 1-10)
-EDGAR_MAX_RETRY_COUNT=3           # Max retry attempts
+EDGAR_APP_NAME="Your App Name"            # default: Moedim.Edgar.Mcp
+EDGAR_APP_VERSION="1.0.0"                 # default: the server version
+EDGAR_MAX_REQUESTS_PER_SECOND=8           # Max SEC requests per second (default: 8, range: 1-10)
+EDGAR_MAX_RETRY_COUNT=3                   # Max retry attempts (default: 3, range: 0-10)
 ```
 
 ## 🚀 Usage Examples

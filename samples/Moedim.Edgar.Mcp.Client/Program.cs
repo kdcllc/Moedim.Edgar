@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 
 Console.WriteLine("═══════════════════════════════════════════════");
 Console.WriteLine("  Moedim Edgar MCP Server Test Tool");
@@ -28,6 +29,14 @@ try
         Console.WriteLine("To build the server:");
         Console.WriteLine("  cd ../../src/Moedim.Edgar.Mcp");
         Console.WriteLine("  dotnet build");
+        return;
+    }
+
+    if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EDGAR_EMAIL")))
+    {
+        Console.WriteLine("Error: EDGAR_EMAIL is not set. The MCP server requires it (SEC User-Agent contact email).");
+        Console.WriteLine("Set it first, for example: export EDGAR_EMAIL=\"your.name@your-domain.com\"");
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -92,7 +101,7 @@ static void ShowHelp()
     Console.WriteLine("  - get_filing_details          Get filing details");
     Console.WriteLine("  - preview_filing_sections     Preview filing sections");
     Console.WriteLine("  - get_filing_sections         Get specific filing sections");
-    Console.WriteLine("  - And 8 more filing-related tools...");
+    Console.WriteLine("  - And 7 more tools...");
     Console.WriteLine();
     Console.WriteLine("MCP Server Prompts:");
     Console.WriteLine("  - comprehensive-company-analysis");
@@ -126,9 +135,8 @@ static async Task StartMcpServer(string serverPath)
             Environment =
             {
                 ["EDGAR_APP_NAME"] = "Moedim.Edgar.Mcp.Client",
-                ["EDGAR_APP_VERSION"] = "1.0.0",
-                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL") ?? "test@example.com",
-                ["EDGAR_REQUEST_DELAY_MS"] = "100",
+                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL")!,
+                ["EDGAR_MAX_REQUESTS_PER_SECOND"] = "8",
                 ["EDGAR_MAX_RETRY_COUNT"] = "3"
             }
         }
@@ -157,9 +165,8 @@ static async Task TestStdioConnection(string serverPath)
             Environment =
             {
                 ["EDGAR_APP_NAME"] = "Moedim.Edgar.Mcp.Client",
-                ["EDGAR_APP_VERSION"] = "1.0.0",
-                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL") ?? "test@example.com",
-                ["EDGAR_REQUEST_DELAY_MS"] = "100",
+                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL")!,
+                ["EDGAR_MAX_REQUESTS_PER_SECOND"] = "8",
                 ["EDGAR_MAX_RETRY_COUNT"] = "3"
             }
         }
@@ -192,7 +199,7 @@ static async Task TestStdioConnection(string serverPath)
             clientInfo = new
             {
                 name = "Moedim.Edgar.Mcp.Client",
-                version = "1.0.0"
+                version = "2.2.0"
             },
             capabilities = new { }
         }
@@ -241,9 +248,8 @@ static async Task RunSampleInteraction(string serverPath, string ticker)
             Environment =
             {
                 ["EDGAR_APP_NAME"] = "Moedim.Edgar.Mcp.Client",
-                ["EDGAR_APP_VERSION"] = "1.0.0",
-                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL") ?? "test@example.com",
-                ["EDGAR_REQUEST_DELAY_MS"] = "100",
+                ["EDGAR_EMAIL"] = Environment.GetEnvironmentVariable("EDGAR_EMAIL")!,
+                ["EDGAR_MAX_REQUESTS_PER_SECOND"] = "8",
                 ["EDGAR_MAX_RETRY_COUNT"] = "3"
             }
         }
@@ -273,7 +279,7 @@ static async Task RunSampleInteraction(string serverPath, string ticker)
             @params = new
             {
                 protocolVersion = "2024-11-05",
-                clientInfo = new { name = "TestClient", version = "1.0.0" },
+                clientInfo = new { name = "TestClient", version = "2.2.0" },
                 capabilities = new { }
             }
         };
@@ -344,10 +350,15 @@ static async Task RunSampleInteraction(string serverPath, string ticker)
             if (cikJson.TryGetProperty("result", out var result) &&
                 result.TryGetProperty("content", out var content))
             {
+                var isError = result.TryGetProperty("isError", out var isErrorElement) &&
+                              isErrorElement.ValueKind == JsonValueKind.True;
                 var contentArray = content.EnumerateArray().FirstOrDefault();
                 if (contentArray.TryGetProperty("text", out var text))
                 {
-                    Console.WriteLine($"   ✓ {text.GetString()}");
+                    // An MCP error result has isError=true and its text contains "Error:".
+                    Console.WriteLine(isError
+                        ? $"   ✗ Tool returned an error: {text.GetString()}"
+                        : $"   ✓ {text.GetString()}");
                 }
             }
         }

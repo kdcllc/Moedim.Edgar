@@ -147,35 +147,33 @@ dotnet nuget push bin/Release/*.nupkg \
 
 The MCP server provides 16 tools organized into functional categories:
 
-### Company Information (5 tools)
+### Company Data (5 tools)
+- `get_cik_from_symbol` - Convert ticker symbol to CIK number
 - `get_company_facts` - Retrieve all financial facts for a company by CIK
 - `get_company_concept` - Get specific financial concept data (e.g., Revenues, Assets); accepts `taxonomy` (default `us-gaap`) and `deduplicate` (default `false`)
-- `get_frame` - Get one fact per filer for a calendar period (SEC Frames API)
-- `get_cik_from_symbol` - Convert ticker symbol to CIK number
 - `list_common_concepts` - List common XBRL financial concepts
+- `get_frame` - Get one fact per filer for a calendar period (SEC Frames API)
 
-### Filing Search & Discovery (5 tools)
+### Filing Search (4 tools)
 - `search_company_filings` - Search filings by company symbol or CIK with filters
 - `get_latest_filings` - Retrieve the most recent filings across all companies
-- `get_filing_details` - Get comprehensive metadata about a specific filing
 - `get_next_filings_page` - Get the next page of search results using a cursor
 - `list_common_form_types` - List common SEC form types and their purposes
 
-### Document Retrieval (4 tools)
+### Filing Details (7 tools)
+- `get_filing_details` - Get comprehensive metadata about a specific filing
+- `get_cik_from_filing` - Extract CIK from a filing document URL
+- `get_document_format_files` - List the document format files (HTML, PDF, etc.) in a filing
+- `get_data_files` - List structured data files (XML, XBRL, JSON) for a filing
 - `get_filing_document` - Download complete filing as Markdown or HTML
 - `preview_filing_sections` - List available sections in a filing
 - `get_filing_sections` - Extract specific sections from a filing
-- `get_document_format_files` - List the document format files (HTML, PDF, etc.) in a filing
-
-### Filing Metadata (2 tools)
-- `get_cik_from_filing` - Extract CIK from a filing document URL
-- `get_data_files` - List structured data files (XML, XBRL, JSON) for a filing
 
 See [TOOLS.md](TOOLS.md) for detailed documentation of all available tools.
 
 ## Configuration
 
-- `EDGAR_EMAIL` - Contact email that SEC fair-access policy expects. It is declared required in [server.json](.mcp/server.json); if unset, the server falls back to a placeholder.
+- `EDGAR_EMAIL` - Contact email that SEC fair-access policy expects. It is required (also declared in [server.json](.mcp/server.json)): if unset, the server exits with code 1 and prints a configuration error.
 - `EDGAR_MAX_REQUESTS_PER_SECOND` - Maximum SEC requests per second, 1-10 (default: 8).
 
 Every tool is read-only and non-destructive, and all but `list_common_concepts` and `list_common_form_types` are open-world. Invalid configuration makes the server exit with code 1 and print a one-line error to stderr for each failed check.

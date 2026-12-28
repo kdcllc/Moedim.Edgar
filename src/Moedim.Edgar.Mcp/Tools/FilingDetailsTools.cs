@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
@@ -69,13 +70,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching filing details from: {Url}", documentsUrl);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching filing details from: {Url}: {ExceptionType}: {ExceptionMessage}", documentsUrl, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching filing details from: {Url}", documentsUrl);
-            return $"Error: Failed to retrieve filing details. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve filing details. {ex.Message}", ex);
         }
     }
 
@@ -95,13 +96,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error extracting CIK from: {Url}", documentsUrl);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error extracting CIK from: {Url}: {ExceptionType}: {ExceptionMessage}", documentsUrl, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error extracting CIK from: {Url}", documentsUrl);
-            return $"Error: Failed to extract CIK from filing URL. {ex.Message}";
+            throw new McpException($"Error: Failed to extract CIK from filing URL. {ex.Message}", ex);
         }
     }
 
@@ -135,13 +136,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching document format files from: {Url}", documentsUrl);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching document format files from: {Url}: {ExceptionType}: {ExceptionMessage}", documentsUrl, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching document format files from: {Url}", documentsUrl);
-            return $"Error: Failed to retrieve document format files. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve document format files. {ex.Message}", ex);
         }
     }
 
@@ -175,13 +176,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching data files from: {Url}", documentsUrl);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching data files from: {Url}: {ExceptionType}: {ExceptionMessage}", documentsUrl, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching data files from: {Url}", documentsUrl);
-            return $"Error: Failed to retrieve data files. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve data files. {ex.Message}", ex);
         }
     }
 
@@ -201,7 +202,7 @@ internal class FilingDetailsTools
 
             if (content == null)
             {
-                return $"Error: Filing {accessionNumber} not found";
+                throw new McpException($"Error: Filing {accessionNumber} not found");
             }
 
             // Truncate if too large (over 100KB)
@@ -214,13 +215,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching filing document: {Accession}", accessionNumber);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching filing document: {Accession}: {ExceptionType}: {ExceptionMessage}", accessionNumber, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching filing document: {Accession}", accessionNumber);
-            return $"Error: Failed to retrieve filing document. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve filing document. {ex.Message}", ex);
         }
     }
 
@@ -262,13 +263,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error previewing filing sections: {Accession}", accessionNumber);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error previewing filing sections: {Accession}: {ExceptionType}: {ExceptionMessage}", accessionNumber, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error previewing filing sections: {Accession}", accessionNumber);
-            return $"Error: Failed to preview sections. {ex.Message}";
+            throw new McpException($"Error: Failed to preview sections. {ex.Message}", ex);
         }
     }
 
@@ -298,7 +299,7 @@ internal class FilingDetailsTools
 
             if (result == null)
             {
-                return "Error: Filing not found";
+                throw new McpException("Error: Filing not found");
             }
 
             if (merge && !string.IsNullOrEmpty(result.MergedContent))
@@ -322,13 +323,13 @@ internal class FilingDetailsTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching filing sections: {Accession}", accessionNumber);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching filing sections: {Accession}: {ExceptionType}: {ExceptionMessage}", accessionNumber, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching filing sections: {Accession}", accessionNumber);
-            return $"Error: Failed to retrieve sections. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve sections. {ex.Message}", ex);
         }
     }
 }

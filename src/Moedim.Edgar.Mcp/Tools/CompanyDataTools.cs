@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Data;
@@ -48,13 +49,13 @@ internal class CompanyDataTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error looking up CIK for symbol: {Symbol}", symbol);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error looking up CIK for symbol: {Symbol}: {ExceptionType}: {ExceptionMessage}", symbol, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error looking up CIK for symbol: {Symbol}", symbol);
-            return $"Error: Failed to lookup CIK for {symbol}. {ex.Message}";
+            throw new McpException($"Error: Failed to lookup CIK for {symbol}. {ex.Message}", ex);
         }
     }
 
@@ -87,13 +88,13 @@ internal class CompanyDataTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error querying company facts for CIK: {CIK}", cik);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error querying company facts for CIK: {CIK}: {ExceptionType}: {ExceptionMessage}", cik, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error querying company facts for CIK: {CIK}", cik);
-            return $"Error: Failed to retrieve company facts for CIK {cik}. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve company facts for CIK {cik}. {ex.Message}", ex);
         }
     }
 
@@ -144,18 +145,18 @@ internal class CompanyDataTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error querying concept {Tag} for CIK: {CIK}: {ExceptionType}: {ExceptionMessage}", tag, cik, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
         catch (ArgumentException ex)
         {
-            _logger.LogWarning(ex, "Invalid argument querying concept {Tag} for CIK: {CIK}", tag, cik);
-            return $"Error: {ex.Message}";
+            _logger.LogWarning("Invalid argument querying concept {Tag} for CIK: {CIK}: {ExceptionType}: {ExceptionMessage}", tag, cik, ex.GetType().Name, ex.Message);
+            throw new McpException($"Error: {ex.Message}", ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
-            return $"Error: Failed to retrieve concept '{tag}' for CIK {cik}. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve concept '{tag}' for CIK {cik}. {ex.Message}", ex);
         }
     }
 
@@ -173,7 +174,7 @@ internal class CompanyDataTools
     {
         if (instant && quarter is null)
         {
-            return "Error: instant requires quarter";
+            throw new McpException("Error: instant requires quarter");
         }
 
         try
@@ -211,18 +212,18 @@ internal class CompanyDataTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error querying frame for tag: {Tag}", tag);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error querying frame for tag: {Tag}: {ExceptionType}: {ExceptionMessage}", tag, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
         catch (ArgumentException ex)
         {
-            _logger.LogWarning(ex, "Invalid argument querying frame for tag: {Tag}", tag);
-            return $"Error: {ex.Message}";
+            _logger.LogWarning("Invalid argument querying frame for tag: {Tag}: {ExceptionType}: {ExceptionMessage}", tag, ex.GetType().Name, ex.Message);
+            throw new McpException($"Error: {ex.Message}", ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error querying frame for tag: {Tag}", tag);
-            return $"Error: Failed to retrieve frame for '{tag}'. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve frame for '{tag}'. {ex.Message}", ex);
         }
     }
 
@@ -264,23 +265,5 @@ internal class CompanyDataTools
         };
 
         return JsonSerializer.Serialize(concepts, new JsonSerializerOptions { WriteIndented = true });
-    }
-}
-
-/// <summary>
-/// Actionable tool output for SEC access denials, shared by all tool classes.
-/// </summary>
-internal static class AccessDeniedText
-{
-    public static string For(SecEdgarAccessDeniedException ex)
-    {
-        if (ex.IsUndeclaredAutomatedTool)
-        {
-            return "Error: SEC denied access to an undeclared automated tool; set EDGAR_APP_NAME / EDGAR_EMAIL.";
-        }
-
-        return ex.BlockedUntil is { } blockedUntil
-            ? FormattableString.Invariant($"Error: SEC rate-limited this client until {blockedUntil:u}")
-            : "Error: SEC rate-limited this client. Retry later.";
     }
 }

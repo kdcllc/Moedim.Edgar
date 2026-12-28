@@ -39,16 +39,20 @@ public static class EdgarServiceCollectionExtensions
                 })
                 .Validate(o => !string.IsNullOrWhiteSpace(o.AppName), "AppName is required for SEC user agent identification.")
                 .Validate(o => !string.IsNullOrWhiteSpace(o.AppVersion), "AppVersion is required for SEC user agent identification.")
-                .Validate(o => !string.IsNullOrWhiteSpace(o.Email) && o.Email.Contains('@'), "Email is required for SEC user agent identification and must contain '@'.")
+                .Validate(HasValidEmail, "Email is required for SEC user agent identification and must contain '@'.")
                 .Validate(o => !o.RetryCountOverride.HasValue || o.RetryCountOverride.Value >= 0, "RetryCountOverride cannot be negative.")
                 .Validate(o => o.RetryBackoffMultiplier > 0, "RetryBackoffMultiplier must be greater than zero.")
                 .Validate(o => !o.RetryDelay.HasValue || o.RetryDelay.Value > TimeSpan.Zero, "RetryDelay must be greater than zero when specified.")
                 .Validate(o => o.MaxRequestsPerSecond is >= 1 and <= 10, "MaxRequestsPerSecond must be between 1 and 10 (SEC fair-access limit is 10 requests/second).")
                 .Validate(o => o.AccessDeniedCooldown > TimeSpan.Zero, "AccessDeniedCooldown must be greater than zero.")
-                .Validate(o => IsDeclaredUserAgent(o.UserAgent), "UserAgent must contain a contact email and must not contain a URL (SEC fair-access policy).")
+                .Validate(o => DerivedUserAgents.TryGetValue(o, out _) && !HasValidEmail(o) || IsDeclaredUserAgent(o.UserAgent), "UserAgent must contain a contact email and must not contain a URL (SEC fair-access policy).")
                 .PostConfigure(options =>
                 {
-                    options.UserAgent ??= $"{options.AppName}/{options.AppVersion} {options.Email}";
+                    if (options.UserAgent is null)
+                    {
+                        options.UserAgent = $"{options.AppName}/{options.AppVersion} {options.Email}";
+                        DerivedUserAgents.AddOrUpdate(options, null!);
+                    }
                 })
                 .ValidateOnStart();
 
@@ -61,7 +65,11 @@ public static class EdgarServiceCollectionExtensions
 
         services.TryAddTransient<ICompanyFactsService, CompanyFactsService>();
         services.TryAddTransient<ICompanyConceptService, CompanyConceptService>();
-        services.TryAddTransient<ICompanyLookupService, CompanyLookupService>();
+        services.TryAddTransient<ICompanyLookupService>(sp => new CompanyLookupService(
+            sp.GetRequiredService<ISecEdgarClient>(),
+            sp.GetRequiredService<ICacheService>(),
+            sp.GetRequiredService<CompanyTickerIndex>(),
+            sp.GetService<ILogger<CompanyLookupService>>()));
         services.TryAddTransient<IEdgarLatestFilingsService, EdgarLatestFilingsService>();
         services.TryAddTransient<IEdgarSearchService, EdgarSearchService>();
         services.TryAddTransient<IFilingDetailsService, FilingDetailsService>();
@@ -72,6 +80,7 @@ public static class EdgarServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<SecEdgarAccessGate>();
         services.TryAddSingleton<SecEdgarRateLimiter>();
+        services.TryAddSingleton<CompanyTickerIndex>();
 
         // A second AddSecEdgar call must not stack another retry and rate-limit handler
         if (services.Any(d => d.ServiceType == typeof(HttpPipelineMarker)))
@@ -102,6 +111,7 @@ public static class EdgarServiceCollectionExtensions
             var options = context.ServiceProvider.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
             var logger = context.ServiceProvider.GetRequiredService<ILogger<SecEdgarClient>>();
             var timeProvider = context.ServiceProvider.GetRequiredService<TimeProvider>();
+            builder.TimeProvider = timeProvider;
             SecEdgarHttpPolicies.ConfigureRetry(builder, options, logger, timeProvider);
         });
 
@@ -111,6 +121,11 @@ public static class EdgarServiceCollectionExtensions
 
         return services;
     }
+
+    // Marks options whose UserAgent was derived, so a bad Email is reported once, not twice
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SecEdgarOptions, object> DerivedUserAgents = new();
+
+    private static bool HasValidEmail(SecEdgarOptions o) => !string.IsNullOrWhiteSpace(o.Email) && o.Email.Contains('@');
 
     private static bool IsDeclaredUserAgent(string? userAgent)
     {

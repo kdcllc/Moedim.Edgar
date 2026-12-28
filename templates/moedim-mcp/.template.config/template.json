@@ -47,13 +47,6 @@
       "replaces": "__PACKAGE_ID__",
       "description": "NuGet package id for the MCP server"
     },
-    "SolutionName": {
-      "type": "parameter",
-      "datatype": "text",
-      "defaultValue": "Moedim.Mcp.Template.sln",
-      "replaces": "__SOLUTION_NAME__",
-      "description": "Solution file name used in CI workflows"
-    },
     "ServerName": {
       "type": "parameter",
       "datatype": "text",

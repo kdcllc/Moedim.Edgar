@@ -30,11 +30,10 @@
         },
         {
           "name": "EDGAR_APP_VERSION",
-          "description": "Application version sent in the SEC User-Agent",
+          "description": "Application version sent in the SEC User-Agent (defaults to the server version)",
           "isRequired": false,
           "isSecret": false,
-          "format": "string",
-          "default": "1.0.0"
+          "format": "string"
         },
         {
           "name": "EDGAR_MAX_REQUESTS_PER_SECOND",
@@ -46,7 +45,7 @@
         },
         {
           "name": "EDGAR_MAX_RETRY_COUNT",
-          "description": "Maximum attempts per SEC request for transient errors (HTTP 403 is never retried)",
+          "description": "Maximum attempts per SEC request for transient errors, 0-10 (HTTP 403 is never retried)",
           "isRequired": false,
           "isSecret": false,
           "format": "string",

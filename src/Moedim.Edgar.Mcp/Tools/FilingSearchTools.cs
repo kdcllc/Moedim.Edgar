@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Fillings;
@@ -46,12 +47,12 @@ internal class FilingSearchTools
 
             if (!TryParseDate(filedAfter, out var filedAfterDate))
             {
-                return $"Error: Invalid filedAfter '{filedAfter}'. Use the yyyy-MM-dd format.";
+                throw new McpException($"Error: Invalid filedAfter '{filedAfter}'. Use the yyyy-MM-dd format.");
             }
 
             if (!TryParseDate(priorTo, out var priorToDate))
             {
-                return $"Error: Invalid priorTo '{priorTo}'. Use the yyyy-MM-dd format.";
+                throw new McpException($"Error: Invalid priorTo '{priorTo}'. Use the yyyy-MM-dd format.");
             }
 
             EdgarSearchOwnershipFilter? ownershipFilter = ownership?.ToLowerInvariant() switch
@@ -64,7 +65,7 @@ internal class FilingSearchTools
 
             if (ownershipFilter is null)
             {
-                return $"Error: Invalid ownership '{ownership}'. Use 'include', 'exclude' or 'only'.";
+                throw new McpException($"Error: Invalid ownership '{ownership}'. Use 'include', 'exclude' or 'only'.");
             }
 
             var query = new EdgarSearchQuery
@@ -83,13 +84,13 @@ internal class FilingSearchTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error searching filings for: {Symbol}", symbol);
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error searching filings for: {Symbol}: {ExceptionType}: {ExceptionMessage}", symbol, ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error searching filings for: {Symbol}", symbol);
-            return $"Error: Failed to search filings for {symbol}. {ex.Message}";
+            throw new McpException($"Error: Failed to search filings for {symbol}. {ex.Message}", ex);
         }
     }
 
@@ -128,13 +129,13 @@ internal class FilingSearchTools
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching latest filings");
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching latest filings: {ExceptionType}: {ExceptionMessage}", ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching latest filings");
-            return $"Error: Failed to retrieve latest filings. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve latest filings. {ex.Message}", ex);
         }
     }
 
@@ -154,18 +155,18 @@ internal class FilingSearchTools
         }
         catch (ArgumentException ex) when (ex.ParamName == "cursor")
         {
-            _logger.LogWarning(ex, "Invalid search cursor");
-            return "Error: Invalid search cursor. Pass the NextCursor value from a previous search unchanged.";
+            _logger.LogWarning("Invalid search cursor: {ExceptionType}: {ExceptionMessage}", ex.GetType().Name, ex.Message);
+            throw new McpException("Error: Invalid search cursor. Pass the NextCursor value from a previous search unchanged.", ex);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
-            _logger.LogWarning(ex, "Error fetching next page");
-            return AccessDeniedText.For(ex);
+            _logger.LogWarning("Error fetching next page: {ExceptionType}: {ExceptionMessage}", ex.GetType().Name, ex.Message);
+            throw new McpException(AccessDeniedText.For(ex), ex);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not McpException && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             _logger.LogError(ex, "Error fetching next page");
-            return $"Error: Failed to retrieve next page of results. {ex.Message}";
+            throw new McpException($"Error: Failed to retrieve next page of results. {ex.Message}", ex);
         }
     }
 

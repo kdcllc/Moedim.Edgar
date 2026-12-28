@@ -9,19 +9,46 @@ namespace Moedim.Edgar.Services.Impl;
 /// <summary>
 /// Service implementation for company lookups in SEC Edgar
 /// </summary>
-public class CompanyLookupService(
-    ISecEdgarClient client,
-    ICacheService cache,
-    ILogger<CompanyLookupService>? logger = null) : ICompanyLookupService
+public class CompanyLookupService : ICompanyLookupService
 {
     private const string TickerFileUrl = "https://www.sec.gov/files/company_tickers.json";
     private const string CacheKey = "sec:company_tickers";
     private const int CikLength = 10;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(24);
 
-    private readonly ISecEdgarClient _client = client ?? throw new ArgumentNullException(nameof(client));
-    private readonly ICacheService _cache = cache ?? throw new ArgumentNullException(nameof(cache));
-    private readonly ILogger<CompanyLookupService>? _logger = logger;
+    private readonly ISecEdgarClient _client;
+    private readonly ICacheService _cache;
+    private readonly CompanyTickerIndex _index;
+    private readonly ILogger<CompanyLookupService>? _logger;
+
+    /// <summary>
+    /// Creates the service with its own parsed-ticker index.
+    /// </summary>
+    /// <param name="client">The SEC EDGAR client</param>
+    /// <param name="cache">The cache for the ticker file</param>
+    /// <param name="logger">Optional logger</param>
+    public CompanyLookupService(
+        ISecEdgarClient client,
+        ICacheService cache,
+        ILogger<CompanyLookupService>? logger = null)
+        : this(client, cache, new CompanyTickerIndex(), logger)
+    {
+    }
+
+    /// <summary>
+    /// Creates the service with the shared parsed-ticker index registered in DI.
+    /// </summary>
+    internal CompanyLookupService(
+        ISecEdgarClient client,
+        ICacheService cache,
+        CompanyTickerIndex index,
+        ILogger<CompanyLookupService>? logger)
+    {
+        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _index = index ?? throw new ArgumentNullException(nameof(index));
+        _logger = logger;
+    }
 
     /// <inheritdoc/>
     public async Task<string> GetCikFromSymbolAsync(string symbol, CancellationToken cancellationToken = default)
@@ -58,7 +85,23 @@ public class CompanyLookupService(
         var cached = await _cache.GetAsync<string>(CacheKey);
         if (cached is not null)
         {
-            return Parse(cached);
+            if (_index.TryGet(cached, out var indexed))
+            {
+                return indexed;
+            }
+
+            try
+            {
+                var parsed = Parse(cached);
+                _index.Set(cached, parsed);
+                return parsed;
+            }
+            catch (SecEdgarException ex) when (ex.InnerException is JsonException)
+            {
+                _logger?.LogWarning(ex, "Cached SEC company ticker file is invalid; evicting it and downloading again.");
+                _index.Clear();
+                await _cache.RemoveAsync(CacheKey);
+            }
         }
 
         _logger?.LogDebug("Downloading SEC company ticker file from {Url}", TickerFileUrl);
@@ -68,6 +111,7 @@ public class CompanyLookupService(
         // Parse before caching so a bad response is never stored.
         var tickers = Parse(json);
         await _cache.SetAsync(CacheKey, json, CacheDuration);
+        _index.Set(json, tickers);
 
         return tickers;
     }
@@ -80,7 +124,7 @@ public class CompanyLookupService(
         }
     }
 
-    private static List<CompanyTicker> Parse(string json)
+    private static IReadOnlyList<CompanyTicker> Parse(string json)
     {
         try
         {

@@ -5,6 +5,36 @@ All notable changes to Moedim.Edgar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0]
+
+### Added
+
+- `EdgarPathValidator` (internal), the single path-segment validator shared by `CompanyConceptService` and `FramesService`
+- An in-memory parsed ticker index (`CompanyTickerIndex`, internal) whose lifetime follows the cached ticker payload, so lookups no longer re-parse it
+- Resilience pipeline timing uses the injected `TimeProvider` (`TimeProvider` is set on the Polly pipeline builder)
+- `SecEdgarRateLimiter` has an internal constructor that takes a `System.Threading.RateLimiting.RateLimiter` (test seam); the public constructor is unchanged
+- The MCP project exposes internals to the new `Moedim.Edgar.Mcp.UnitTests` test project
+- `templates/moedim-mcp`: a CHANGELOG, a `Moedim.Mcp.Template.sln`, release scripts (`.github/scripts/changelog-section.sh`, `create-release.sh`), a changelog check on pull requests (bypass with the `skip-changelog` label) and a "Branching and releases" README section
+
+### Changed
+
+- BEHAVIOR CHANGE: MCP tool failures now return an error result with `isError: true` (a handled failure throws `McpException`); its text contains `Error: ...` and carries the SDK's `An error occurred invoking '<tool>': ` prefix
+- BEHAVIOR CHANGE: the MCP server requires `EDGAR_EMAIL`. When it is unset the server prints a configuration error and exits with code 1, instead of using a placeholder email
+- BEHAVIOR CHANGE: the MCP server validates `EDGAR_MAX_RETRY_COUNT` (integer, 0 to 10) and `EDGAR_MAX_REQUESTS_PER_SECOND` (integer, 1 to 10) at startup; an invalid value prints one line to stderr and exits with code 1
+- BEHAVIOR CHANGE: `EDGAR_APP_VERSION` defaults to the server version (the informational version without build metadata) instead of `1.0.0`; the local build version fallback is `0.0.0-local`
+- An unparsable cached ticker payload is logged at Warning, evicted and fetched once more instead of failing every lookup
+- Options validation: the `UserAgent` rule no longer reports a second error when the `Email` is invalid and the `UserAgent` was generated from it
+- MCP tool cancellation propagates: a cancelled token is not turned into a tool error result
+- MCP tools log failures without the exception object for expected warnings; only unexpected failures log with the exception
+- `templates/moedim-mcp`: the pull request and publish workflows run on `master` only (no `dev` branch), publish creates a GitHub Release from the CHANGELOG section, and the `SolutionName` template parameter is removed (the solution file is named after the project)
+- Samples and docs: the MCP client sample no longer uses `EDGAR_REQUEST_DELAY_MS`, a pinned `1.0.0` version or a fallback email, and prints MCP error results; the library sample exits with code 1 after a handled error
+
+### Fixed
+
+- `templates/moedim-mcp/src/Moedim.Mcp.Template/Program.cs` did not compile (missing `using Microsoft.Extensions.DependencyInjection;`)
+- Mcp.Client README listed a nonexistent `get_primary_document_url` tool and wrong tool counts; MCP README and QUICKSTART tool counts now match `TOOLS.md`
+- Root README "Extract Specific Sections" sample was missing `using Moedim.Edgar.Models.Fillings;`
+
 ## [2.1.0]
 
 ### Added

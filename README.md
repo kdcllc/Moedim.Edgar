@@ -81,8 +81,10 @@ dotnet new moedim-mcp -n MyMcpServer \
 
 cd MyMcpServer
 dotnet restore
-dotnet run --project src/My.Mcp.Server/My.Mcp.Server.csproj
+dotnet run --project src/MyMcpServer/MyMcpServer.csproj
 ```
+
+The generated repo includes master-only CI, a CHANGELOG check and GitHub Releases created from CHANGELOG sections (see the template README's "Branching and releases").
 
 ### MCP Server for AI Integration
 
@@ -203,6 +205,9 @@ var html = await filingDetailsService.GetFilingDocumentAsync(
 ### Extract Specific Sections (NEW)
 
 ```csharp
+using Moedim.Edgar.Models.Fillings;
+using Moedim.Edgar.Services;
+
 // First, preview available sections
 var previewRequest = new FilingSectionsRequest { PreviewOnly = true };
 var preview = await filingDetailsService.GetFilingSectionsAsync(

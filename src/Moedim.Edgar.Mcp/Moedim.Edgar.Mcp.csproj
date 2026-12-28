@@ -22,6 +22,10 @@
     <IncludeSymbols>false</IncludeSymbols>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Moedim.Edgar.Mcp.UnitTests" />
+  </ItemGroup>
+
   <!-- Include additional files for the MCP server package -->
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />

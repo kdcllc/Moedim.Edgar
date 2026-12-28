@@ -62,6 +62,7 @@ try
             if (args.Length < 2)
             {
                 Console.WriteLine("Error: Please provide a ticker or CIK");
+                Environment.ExitCode = 1;
                 return;
             }
             await GetCompanyInfo(companyLookupService, args[1]);
@@ -71,6 +72,7 @@ try
             if (args.Length < 2)
             {
                 Console.WriteLine("Error: Please provide a ticker or CIK");
+                Environment.ExitCode = 1;
                 return;
             }
             var formType = args.Length > 2 ? args[2] : null;
@@ -82,6 +84,7 @@ try
             {
                 Console.WriteLine("Error: Please provide a filing documents URL");
                 Console.WriteLine("Usage: filing-details <documents-url>");
+                Environment.ExitCode = 1;
                 return;
             }
             await GetFilingDetails(filingDetailsService, args[1]);
@@ -93,11 +96,13 @@ try
                 Console.WriteLine("Error: Please provide a CIK");
                 Console.WriteLine("Usage: facts <cik>");
                 Console.WriteLine("Example: facts 320193");
+                Environment.ExitCode = 1;
                 return;
             }
             if (!int.TryParse(args[1], out var factsCik))
             {
                 Console.WriteLine("Error: CIK must be a number");
+                Environment.ExitCode = 1;
                 return;
             }
             await GetCompanyFacts(companyFactsService, factsCik);
@@ -109,11 +114,13 @@ try
                 Console.WriteLine("Error: Please provide CIK and concept tag");
                 Console.WriteLine("Usage: concept <cik> <tag>");
                 Console.WriteLine("Example: concept 320193 Revenues");
+                Environment.ExitCode = 1;
                 return;
             }
             if (!int.TryParse(args[1], out var conceptCik))
             {
                 Console.WriteLine("Error: CIK must be a number");
+                Environment.ExitCode = 1;
                 return;
             }
             await GetCompanyConcept(companyConceptService, conceptCik, args[2]);
@@ -126,11 +133,13 @@ try
 
         default:
             Console.WriteLine($"Unknown command: {command}");
+            Environment.ExitCode = 1;
             break;
     }
 }
 catch (SecEdgarAccessDeniedException ex)
 {
+    Environment.ExitCode = 1;
     Console.WriteLine($"SEC denied access: {ex.Message}");
     Console.WriteLine(ex.IsUndeclaredAutomatedTool
         ? "SEC classified this client as an undeclared automated tool. Set AppName, AppVersion and a real contact Email."
@@ -140,6 +149,7 @@ catch (SecEdgarAccessDeniedException ex)
 }
 catch (Exception ex)
 {
+    Environment.ExitCode = 1;
     Console.WriteLine($"Error: {ex.Message}");
 }
 
