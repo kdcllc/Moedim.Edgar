@@ -433,6 +433,10 @@ public class FilingDetailsService : IFilingDetailsService
 
             return result;
         }
+        catch (SecEdgarAccessDeniedException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error getting filing document for accession: {Accession}", accessionNumber);
@@ -519,6 +523,10 @@ public class FilingDetailsService : IFilingDetailsService
 
             return result;
         }
+        catch (SecEdgarAccessDeniedException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error getting filing sections for accession: {Accession}", accessionNumber);
@@ -577,11 +585,19 @@ public class FilingDetailsService : IFilingDetailsService
 
                 return primaryDoc?.Url;
             }
+            catch (SecEdgarAccessDeniedException)
+            {
+                throw;
+            }
             catch
             {
                 // If that fails, try constructing URL directly
                 return $"https://www.sec.gov/Archives/edgar/data/{cik}/{accessionNoHyphens}/{cleanAccession}.htm";
             }
+        }
+        catch (SecEdgarAccessDeniedException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

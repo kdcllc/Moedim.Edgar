@@ -16,52 +16,58 @@ public class SecEdgarHttpPoliciesTests
         _options = new SecEdgarOptions
         {
             TimeoutDelay = TimeSpan.FromMilliseconds(1),
-            RequestDelay = TimeSpan.Zero,
             MaxRetryCount = 3,
-            UserAgent = "TestApp/1.0.0 (test@example.com)"
+            UserAgent = "TestApp/1.0.0 test@example.com"
         };
 
         _loggerMock = new Mock<ILogger>();
     }
 
-    [Fact(DisplayName = "Retry policy retries Forbidden responses and succeeds")]
-    public async Task CreateRetryPolicy_ForbiddenThenSuccess_RetriesAndSucceeds()
+    private ResiliencePipeline<HttpResponseMessage> BuildPipeline(SecEdgarOptions options)
     {
-        var policy = SecEdgarHttpPolicies.CreateRetryPolicy(_options, _loggerMock.Object);
+        var builder = new ResiliencePipelineBuilder<HttpResponseMessage>();
+        SecEdgarHttpPolicies.ConfigureRetry(builder, options, _loggerMock.Object);
+        return builder.Build();
+    }
+
+    [Fact(DisplayName = "Retry strategy does not retry Forbidden responses")]
+    public async Task ConfigureRetry_Forbidden_DoesNotRetry()
+    {
+        var pipeline = BuildPipeline(_options);
         var attempt = 0;
 
-        using var response = await policy.ExecuteAsync(() =>
+        using var response = await pipeline.ExecuteAsync(_ =>
         {
             attempt++;
-            var statusCode = attempt < 3 ? HttpStatusCode.Forbidden : HttpStatusCode.OK;
-            return Task.FromResult(new HttpResponseMessage(statusCode));
+            return ValueTask.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        });
+
+        attempt.Should().Be(1);
+    }
+
+    [Fact(DisplayName = "Retry strategy retries throttled responses and logs each retry")]
+    public async Task ConfigureRetry_TooManyRequestsThenSuccess_RetriesAndLogs()
+    {
+        var pipeline = BuildPipeline(_options);
+        var attempt = 0;
+
+        using var response = await pipeline.ExecuteAsync(_ =>
+        {
+            attempt++;
+            var statusCode = attempt < 3 ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK;
+            return ValueTask.FromResult(new HttpResponseMessage(statusCode));
         });
 
         attempt.Should().Be(3);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    [Fact(DisplayName = "Retry policy returns no-op when max retries disabled")]
-    public async Task CreateRetryPolicy_NoRetriesConfigured_DoesNotRetry()
-    {
-        var options = new SecEdgarOptions
-        {
-            MaxRetryCount = 0,
-            TimeoutDelay = TimeSpan.Zero,
-            UserAgent = _options.UserAgent
-        };
-
-        var policy = SecEdgarHttpPolicies.CreateRetryPolicy(options, _loggerMock.Object);
-        var attempt = 0;
-
-        using var response = await policy.ExecuteAsync(() =>
-        {
-            attempt++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        });
-
-        attempt.Should().Be(1);
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        _loggerMock.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("TooManyRequests")),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(2));
     }
 
     [Fact(DisplayName = "ResolveDelay honors Retry-After delta value")]
@@ -69,9 +75,8 @@ public class SecEdgarHttpPoliciesTests
     {
         using var retryAfterResponse = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         retryAfterResponse.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
-        var outcome = new DelegateResult<HttpResponseMessage>(retryAfterResponse);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, retryAfterResponse, _options);
 
         delay.Should().Be(TimeSpan.FromSeconds(5));
     }
@@ -80,53 +85,77 @@ public class SecEdgarHttpPoliciesTests
     public void ResolveDelay_WithoutRetryAfter_UsesTimeoutDelay()
     {
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
 
-    [Fact(DisplayName = "ResolveDelay uses RequestDelay fallback when configured")]
-    public void ResolveDelay_WithRequestDelay_UsesRequestDelay()
+    [Fact(DisplayName = "ResolveDelay prefers RetryDelay over TimeoutDelay")]
+    public void ResolveDelay_WithRetryDelay_UsesRetryDelay()
     {
         var options = new SecEdgarOptions
         {
-            RequestDelay = TimeSpan.FromMilliseconds(500),
-            TimeoutDelay = TimeSpan.FromMilliseconds(1),
-            MaxRetryCount = 2,
-            UserAgent = _options.UserAgent
+            RetryDelay = TimeSpan.FromMilliseconds(500),
+            TimeoutDelay = TimeSpan.FromMilliseconds(1)
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(500));
     }
 
-    [Fact(DisplayName = "Retry count override limits total attempts")]
-    public async Task CreateRetryPolicy_RetryCountOverrideLimitsAttempts()
+    [Theory(DisplayName = "Retry predicate handles only transient statuses")]
+    [InlineData(HttpStatusCode.RequestTimeout, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.OK, false)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public void IsRetryable_StatusCode_ReturnsExpected(HttpStatusCode statusCode, bool expected)
+    {
+        using var response = new HttpResponseMessage(statusCode);
+
+        SecEdgarHttpPolicies.IsRetryable(Outcome.FromResult(response)).Should().Be(expected);
+    }
+
+    [Fact(DisplayName = "Retry predicate handles HttpRequestException only")]
+    public void IsRetryable_Exception_RetriesOnlyHttpRequestException()
+    {
+        SecEdgarHttpPolicies.IsRetryable(Outcome.FromException<HttpResponseMessage>(new HttpRequestException()))
+            .Should().BeTrue();
+        SecEdgarHttpPolicies.IsRetryable(Outcome.FromException<HttpResponseMessage>(new InvalidOperationException()))
+            .Should().BeFalse();
+    }
+
+    [Theory(DisplayName = "Retry count settings limit total attempts")]
+    [InlineData(0, null, 1)]
+    [InlineData(1, null, 1)]
+    [InlineData(3, null, 3)]
+    [InlineData(5, 2, 2)]
+    [InlineData(5, 0, 1)]
+    public async Task ConfigureRetry_RetryLimits_BoundsAttempts(int maxRetryCount, int? retryCountOverride, int expectedAttempts)
     {
         var options = new SecEdgarOptions
         {
-            MaxRetryCount = 5,
-            RetryCountOverride = 2,
-            TimeoutDelay = TimeSpan.FromMilliseconds(1),
-            UserAgent = _options.UserAgent
+            MaxRetryCount = maxRetryCount,
+            RetryCountOverride = retryCountOverride,
+            TimeoutDelay = TimeSpan.FromMilliseconds(1)
         };
-
-        var policy = SecEdgarHttpPolicies.CreateRetryPolicy(options, _loggerMock.Object);
+        var pipeline = BuildPipeline(options);
         var attempt = 0;
 
-        using var response = await policy.ExecuteAsync(() =>
+        using var response = await pipeline.ExecuteAsync(_ =>
         {
             attempt++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            return ValueTask.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         });
 
-        attempt.Should().Be(2);
+        attempt.Should().Be(expectedAttempts);
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
@@ -144,19 +173,17 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(3, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(1800));
     }
 
-    [Fact(DisplayName = "CreateRetryPolicy with null options throws ArgumentNullException")]
-    public void CreateRetryPolicy_NullOptions_ThrowsArgumentNullException()
+    [Fact(DisplayName = "ConfigureRetry with null options throws ArgumentNullException")]
+    public void ConfigureRetry_NullOptions_ThrowsArgumentNullException()
     {
-        SecEdgarOptions? nullOptions = null;
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            SecEdgarHttpPolicies.CreateRetryPolicy(nullOptions!, _loggerMock.Object));
+            SecEdgarHttpPolicies.ConfigureRetry(new ResiliencePipelineBuilder<HttpResponseMessage>(), null!, _loggerMock.Object));
 
         exception.ParamName.Should().Be("options");
     }
@@ -165,11 +192,10 @@ public class SecEdgarHttpPoliciesTests
     public void ResolveDelay_NullOptions_ThrowsArgumentNullException()
     {
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
         SecEdgarOptions? nullOptions = null;
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            SecEdgarHttpPolicies.ResolveDelay(1, outcome, nullOptions!));
+            SecEdgarHttpPolicies.ResolveDelay(1, response, nullOptions!));
 
         exception.ParamName.Should().Be("options");
     }
@@ -188,9 +214,8 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(0, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(0, response, options);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200)); // Should use attempt 1
     }
@@ -199,9 +224,8 @@ public class SecEdgarHttpPoliciesTests
     public void ResolveDelay_NegativeAttempt_UsesAttemptOne()
     {
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(-5, outcome, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(-5, response, _options);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
@@ -212,9 +236,8 @@ public class SecEdgarHttpPoliciesTests
         var futureDate = DateTimeOffset.UtcNow.AddSeconds(5);
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(futureDate);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
 
         delay.Should().BeGreaterThan(TimeSpan.FromSeconds(4));
         delay.Should().BeLessThan(TimeSpan.FromSeconds(6));
@@ -226,9 +249,8 @@ public class SecEdgarHttpPoliciesTests
         var pastDate = DateTimeOffset.UtcNow.AddSeconds(-5);
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(pastDate);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, _options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, _options);
 
         delay.Should().Be(_options.TimeoutDelay);
     }
@@ -247,9 +269,8 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(5, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(5, response, options);
 
         // When multiplier is infinity, the code detects it and returns baseDelay
         delay.Should().Be(TimeSpan.FromMilliseconds(200));
@@ -268,11 +289,10 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, outcome, options);
-        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, outcome, options);
-        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, outcome, options);
+        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
+        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
+        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
 
         delay1.Should().Be(TimeSpan.FromMilliseconds(200));
         delay2.Should().Be(TimeSpan.FromMilliseconds(200));
@@ -285,16 +305,14 @@ public class SecEdgarHttpPoliciesTests
         var options = new SecEdgarOptions
         {
             TimeoutDelay = TimeSpan.Zero,
-            RequestDelay = TimeSpan.Zero,
             RetryDelay = TimeSpan.Zero,
             MaxRetryCount = 3,
             UserAgent = _options.UserAgent
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
 
         // When all delays are zero or negative, code defaults to 1ms
         delay.Should().Be(TimeSpan.FromMilliseconds(1));
@@ -314,9 +332,8 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(2, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200));
     }
@@ -335,11 +352,10 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, outcome, options);
-        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, outcome, options);
-        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, outcome, options);
+        var delay1 = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
+        var delay2 = SecEdgarHttpPolicies.ResolveDelay(2, response, options);
+        var delay3 = SecEdgarHttpPolicies.ResolveDelay(3, response, options);
 
         delay1.Should().Be(TimeSpan.FromMilliseconds(200)); // 200 * 1
         delay2.Should().Be(TimeSpan.FromMilliseconds(200)); // 200 * 1
@@ -360,9 +376,8 @@ public class SecEdgarHttpPoliciesTests
         };
 
         using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
-        var outcome = new DelegateResult<HttpResponseMessage>(response);
 
-        var delay = SecEdgarHttpPolicies.ResolveDelay(1, outcome, options);
+        var delay = SecEdgarHttpPolicies.ResolveDelay(1, response, options);
 
         delay.Should().Be(TimeSpan.FromMilliseconds(200)); // First attempt, no backoff multiplication
     }

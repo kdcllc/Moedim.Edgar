@@ -24,11 +24,27 @@
 
   <!-- Include additional files for the MCP server package -->
   <ItemGroup>
-    <None Include=".mcp\server.json" Pack="true" PackagePath="/.mcp/" />
     <None Include="README.md" Pack="true" PackagePath="/" />
     <None Include="QUICKSTART.md" Pack="true" PackagePath="/" />
     <None Include="TOOLS.md" Pack="true" PackagePath="/" />
   </ItemGroup>
+
+  <!--
+    The source .mcp/server.json keeps the "0.0.0-dev" placeholder (JSON has no comments) and is never
+    modified by the build. Before packing, a copy with the placeholder replaced by $(PackageVersion)
+    is written under obj/ and that copy is packed as /.mcp/server.json.
+  -->
+  <Target Name="StampMcpServerJsonVersion" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_McpServerJson>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/.mcp/server.json').Replace('0.0.0-dev', '$(PackageVersion)'))</_McpServerJson>
+      <_McpServerJsonStamped>$(IntermediateOutputPath)server.json</_McpServerJsonStamped>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_McpServerJsonStamped)" Lines="$([MSBuild]::Escape($(_McpServerJson)))" Overwrite="true" />
+    <ItemGroup>
+      <None Include="$(_McpServerJsonStamped)" Pack="true" PackagePath="/.mcp/" />
+      <FileWrites Include="$(_McpServerJsonStamped)" />
+    </ItemGroup>
+  </Target>
 
   <!-- MCP-specific package references -->
   <ItemGroup>

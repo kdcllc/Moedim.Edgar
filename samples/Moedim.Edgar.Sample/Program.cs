@@ -1,9 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 using Moedim.Edgar.Models.Fillings;
 
 var host = Host.CreateDefaultBuilder(args)
+    // The sample reports errors itself, so library and HTTP pipeline logs are turned off.
+    .ConfigureLogging(logging => logging.ClearProviders())
     .ConfigureServices((context, services) =>
     {
         services.AddSecEdgar(options =>
@@ -11,8 +15,8 @@ var host = Host.CreateDefaultBuilder(args)
             options.AppName = "Moedim.Edgar.CLI";
             options.AppVersion = "1.0.0";
             options.Email = "cli@example.com";
-            options.RequestDelay = TimeSpan.FromMilliseconds(100);
             options.MaxRetryCount = 3;
+            options.MaxRequestsPerSecond = 8; // SEC fair access ceiling is 10 req/s
         });
     })
     .Build();
@@ -125,6 +129,15 @@ try
             break;
     }
 }
+catch (SecEdgarAccessDeniedException ex)
+{
+    Console.WriteLine($"SEC denied access: {ex.Message}");
+    Console.WriteLine(ex.IsUndeclaredAutomatedTool
+        ? "SEC classified this client as an undeclared automated tool. Set AppName, AppVersion and a real contact Email."
+        : "Check that your contact Email is real and that you stay under 10 requests per second.");
+    if (ex.BlockedUntil is { } blockedUntil)
+        Console.WriteLine($"Do not retry before {blockedUntil:u}.");
+}
 catch (Exception ex)
 {
     Console.WriteLine($"Error: {ex.Message}");
@@ -134,6 +147,18 @@ static async Task GetCompanyInfo(ICompanyLookupService service, string tickerOrC
 {
     Console.WriteLine($"Looking up company: {tickerOrCik}...");
 
+    var company = await service.FindTickerAsync(tickerOrCik);
+
+    if (company != null)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"Ticker: {company.Ticker}");
+        Console.WriteLine($"Title: {company.Title}");
+        Console.WriteLine($"CIK: {company.PaddedCik}");
+        return;
+    }
+
+    // Not a known ticker: a numeric CIK is still accepted and zero-padded
     var cik = await service.GetCikFromSymbolAsync(tickerOrCik);
 
     if (string.IsNullOrEmpty(cik))
@@ -156,7 +181,7 @@ static async Task GetFilings(IEdgarSearchService service, string tickerOrCik, st
     {
         Symbol = tickerOrCik,
         FilingType = formType,
-        ResultsPerPage = EdgarSearchResultsPerPage.Entries40
+        PageSize = 10
     };
 
     var response = await service.SearchAsync(query);
@@ -167,11 +192,32 @@ static async Task GetFilings(IEdgarSearchService service, string tickerOrCik, st
         return;
     }
 
+    PrintFilings("First page", response.Results);
+
+    if (response.HasNextPage && response.NextCursor is { } cursor)
+    {
+        var nextPage = await service.NextPageAsync(cursor);
+        PrintFilings("Next page", nextPage.Results ?? []);
+    }
+
+    Console.WriteLine("Streaming with SearchAllAsync (first 5 matches):");
+
+    var count = 0;
+    await foreach (var filing in service.SearchAllAsync(query))
+    {
+        Console.WriteLine($"  {filing.FilingDate:yyyy-MM-dd} {filing.Filing} {filing.AccessionNumber}");
+        if (++count == 5)
+            break;
+    }
+}
+
+static void PrintFilings(string heading, IReadOnlyCollection<EdgarSearchResult> filings)
+{
     Console.WriteLine();
-    Console.WriteLine($"Found {response.Results.Length} filing(s):");
+    Console.WriteLine($"{heading}: {filings.Count} filing(s)");
     Console.WriteLine();
 
-    foreach (var filing in response.Results.Take(20))
+    foreach (var filing in filings)
     {
         Console.WriteLine($"Form: {filing.Filing}");
         Console.WriteLine($"  Filed: {filing.FilingDate:yyyy-MM-dd}");

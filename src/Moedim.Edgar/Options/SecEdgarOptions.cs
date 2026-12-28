@@ -16,8 +16,9 @@ public class SecEdgarOptions
     public string BaseApiUrl { get; set; } = "https://data.sec.gov/api/xbrl";
 
     /// <summary>
-    /// Delay between requests (default: 250ms as per SEC guidelines)
+    /// Obsolete and ignored; request pacing is controlled by <see cref="MaxRequestsPerSecond"/>.
     /// </summary>
+    [Obsolete("RequestDelay never paced requests; use MaxRequestsPerSecond. Will be removed in 3.0.")]
     public TimeSpan RequestDelay { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
@@ -66,4 +67,14 @@ public class SecEdgarOptions
     /// </summary>
     public string? Email { get; set; }
 
+    /// <summary>
+    /// Maximum number of requests sent per second (default: 8).
+    /// SEC fair access rules set a ceiling of 10 req/s.
+    /// </summary>
+    public int MaxRequestsPerSecond { get; set; } = 8;
+
+    /// <summary>
+    /// How long to stop sending requests after SEC denies access (default: 10 minutes).
+    /// </summary>
+    public TimeSpan AccessDeniedCooldown { get; set; } = TimeSpan.FromMinutes(10);
 }

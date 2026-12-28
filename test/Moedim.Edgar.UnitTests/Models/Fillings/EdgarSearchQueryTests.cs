@@ -14,14 +14,14 @@ public class EdgarSearchQueryTests
             FilingType = "10-K",
             PriorTo = priorTo,
             OwnershipFilter = EdgarSearchOwnershipFilter.Only,
-            ResultsPerPage = EdgarSearchResultsPerPage.Entries100
+            PageSize = 100
         };
 
         query.Symbol.Should().Be("AAPL");
         query.FilingType.Should().Be("10-K");
         query.PriorTo.Should().Be(priorTo);
         query.OwnershipFilter.Should().Be(EdgarSearchOwnershipFilter.Only);
-        query.ResultsPerPage.Should().Be(EdgarSearchResultsPerPage.Entries100);
+        query.PageSize.Should().Be(100);
     }
 
     [Fact(DisplayName = "EdgarSearchQuery has correct default values")]
@@ -33,7 +33,7 @@ public class EdgarSearchQueryTests
         query.FilingType.Should().BeNull();
         query.PriorTo.Should().BeNull();
         query.OwnershipFilter.Should().Be(EdgarSearchOwnershipFilter.Exclude);
-        query.ResultsPerPage.Should().Be(EdgarSearchResultsPerPage.Entries40);
+        query.PageSize.Should().Be(40);
     }
 
     [Fact(DisplayName = "EdgarSearchQuery FilingType can be null")]

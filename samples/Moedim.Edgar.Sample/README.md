@@ -8,8 +8,8 @@ This CLI tool provides quick access to SEC EDGAR filing data through simple comm
 
 ## Features
 
-- **Company Lookup**: Convert stock symbols to CIK numbers
-- **Filing Search**: Search company filings with optional form type filtering
+- **Company Lookup**: Find the ticker, title and 10-digit CIK for a stock symbol (`FindTickerAsync`)
+- **Filing Search**: Search company filings with optional form type filtering, cursor paging and streaming
 - **Filing Details**: Extract detailed filing metadata and document lists
 - **Company Facts**: Retrieve all financial facts for a company
 - **Concept Queries**: Get specific financial concept data (Revenues, Assets, etc.)
@@ -17,7 +17,7 @@ This CLI tool provides quick access to SEC EDGAR filing data through simple comm
 
 ## Prerequisites
 
-- .NET 8.0 SDK or later
+- .NET 10.0 SDK or later
 
 ## Building the CLI
 
@@ -60,9 +60,12 @@ dotnet run -- company 320193
 ```
 Looking up company: AAPL...
 
-Symbol/Ticker: AAPL
+Ticker: AAPL
+Title: Apple Inc.
 CIK: 0000320193
 ```
+
+The command calls `ICompanyLookupService.FindTickerAsync`. When the input is not a known ticker, such as a numeric CIK, it falls back to `GetCikFromSymbolAsync`.
 
 ### Get Company Filings
 
@@ -91,18 +94,26 @@ dotnet run -- filings TSLA 8-K
 ```
 Fetching 10-K filings for MSFT...
 
-Found 40 filing(s):
+First page: 10 filing(s)
 
 Form: 10-K
   Filed: 2024-07-30
-  Description: Annual report [Section 13 and 15(d)...]
-  URL: https://www.sec.gov/cgi-bin/browse-edgar?...
+  Description: 10-K
+  URL: https://www.sec.gov/Archives/edgar/data/789019/.../...-index.htm
+...
 
-Form: 10-K
-  Filed: 2023-07-27
-  Description: Annual report [Section 13 and 15(d)...]
-  URL: https://www.sec.gov/cgi-bin/browse-edgar?...
+Next page: 10 filing(s)
+...
+
+Streaming with SearchAllAsync (first 5 matches):
+  2024-07-30 10-K 0000950170-24-087843
+...
 ```
+
+The command demonstrates two ways to read results:
+
+- **Cursor paging**: `SearchAsync` returns the first page. When `HasNextPage` is true, the sample passes `NextCursor` to `NextPageAsync` once.
+- **Streaming**: `SearchAllAsync` yields every match lazily with `await foreach`. The sample stops after 5 items.
 
 ### Get Filing Details
 
@@ -112,9 +123,11 @@ Retrieve detailed information about a specific filing using its documents URL.
 dotnet run -- filing-details <documents-url>
 ```
 
+The URL is a filing index page ending in `-index.htm`. The `filings` command prints these values on its `URL:` lines.
+
 **Example:**
 ```bash
-dotnet run -- filing-details "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193&type=10-K&dateb=&owner=exclude&count=10&search_text="
+dotnet run -- filing-details "https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/0000320193-23-000106-index.htm"
 ```
 
 **Output:**
@@ -290,8 +303,8 @@ services.AddSecEdgar(options =>
     options.AppName = "Moedim.Edgar.CLI";
     options.AppVersion = "1.0.0";
     options.Email = "cli@example.com";
-    options.RequestDelay = TimeSpan.FromMilliseconds(100);
     options.MaxRetryCount = 3;
+    options.MaxRequestsPerSecond = 8;
 });
 ```
 
@@ -304,7 +317,7 @@ services.AddSecEdgar(options =>
 
 **Rate Limiting**: The SEC recommends:
 - No more than 10 requests per second
-- Implement delays between requests (configured as 100ms)
+- The library paces requests with `MaxRequestsPerSecond` (default 8, allowed 1 to 10)
 - Use retry logic for failed requests
 - Respect `Retry-After` headers
 
@@ -315,6 +328,7 @@ The CLI includes comprehensive error handling:
 - Invalid commands display help information
 - Missing required arguments show usage examples
 - Failed API calls display error messages
+- `SecEdgarAccessDeniedException` (HTTP 403) prints guidance and when requests may be attempted again
 - CIK validation ensures proper numeric format
 
 ## Development

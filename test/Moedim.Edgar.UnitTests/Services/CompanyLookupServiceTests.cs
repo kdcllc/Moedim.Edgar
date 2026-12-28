@@ -1,151 +1,179 @@
-using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using Moedim.Edgar.Client;
+using Moedim.Edgar.Services;
 using Moedim.Edgar.Services.Impl;
 
 namespace Moedim.Edgar.UnitTests.Services;
 
-public class CompanyLookupServiceTests : IDisposable
+public class CompanyLookupServiceTests
 {
-    private readonly Mock<ISecEdgarClient> _clientMock;
-    private readonly Mock<ILogger<CompanyLookupService>> _loggerMock;
+    private const string Url = "https://www.sec.gov/files/company_tickers.json";
+    private const string CacheKey = "sec:company_tickers";
+
+    private const string Json = """
+        {"0":{"cik_str":320193,"ticker":"AAPL","title":"Apple Inc."},
+         "1":{"cik_str":1067983,"ticker":"BRK-B","title":"BERKSHIRE HATHAWAY INC"}}
+        """;
+
+    private readonly Mock<ISecEdgarClient> _clientMock = new();
+    private readonly Mock<ICacheService> _cacheMock = new();
     private readonly CompanyLookupService _service;
 
     public CompanyLookupServiceTests()
     {
-        _clientMock = new Mock<ISecEdgarClient>();
-        _loggerMock = new Mock<ILogger<CompanyLookupService>>();
-        _service = new CompanyLookupService(_clientMock.Object, _loggerMock.Object);
+        _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Json);
+        _service = new CompanyLookupService(_clientMock.Object, _cacheMock.Object);
     }
 
-    public void Dispose()
-    {
-        // Cleanup if needed
-    }
-
-    [Fact(DisplayName = "Constructor with null client throws ArgumentNullException")]
+    [Fact]
     public void Constructor_NullClient_ThrowsArgumentNullException()
     {
         var exception = Assert.Throws<ArgumentNullException>(() =>
-            new CompanyLookupService(null!, _loggerMock.Object));
+            new CompanyLookupService(null!, _cacheMock.Object));
 
         exception.ParamName.Should().Be("client");
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync with null symbol throws ArgumentException")]
-    public async Task GetCikFromSymbolAsync_NullSymbol_ThrowsArgumentException()
+    [Fact]
+    public void Constructor_NullCache_ThrowsArgumentNullException()
     {
-        var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
-            _service.GetCikFromSymbolAsync(null!));
+        var exception = Assert.Throws<ArgumentNullException>(() =>
+            new CompanyLookupService(_clientMock.Object, null!));
 
-        exception.ParamName.Should().Be("symbol");
-        exception.Message.Should().Contain("Symbol is required");
+        exception.ParamName.Should().Be("cache");
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync with empty symbol throws ArgumentException")]
-    public async Task GetCikFromSymbolAsync_EmptySymbol_ThrowsArgumentException()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetCikFromSymbolAsync_MissingSymbol_ThrowsArgumentException(string? symbol)
     {
         var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
-            _service.GetCikFromSymbolAsync(""));
+            _service.GetCikFromSymbolAsync(symbol!));
 
         exception.ParamName.Should().Be("symbol");
+        _clientMock.VerifyNoOtherCalls();
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync with whitespace symbol throws ArgumentException")]
-    public async Task GetCikFromSymbolAsync_WhitespaceSymbol_ThrowsArgumentException()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task FindTickerAsync_MissingSymbol_ThrowsArgumentException(string? symbol)
     {
         var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
-            _service.GetCikFromSymbolAsync("   "));
+            _service.FindTickerAsync(symbol!));
 
         exception.ParamName.Should().Be("symbol");
+        _clientMock.VerifyNoOtherCalls();
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync with no matching ticker throws InvalidOperationException")]
-    public async Task GetCikFromSymbolAsync_NoMatchingTicker_ThrowsInvalidOperationException()
+    [Fact]
+    public async Task GetCikFromSymbolAsync_ValidSymbol_ReturnsPaddedCikFromTickerFile()
     {
-        var mockHtml = "<h1>No matching Ticker Symbol.</h1>";
-        _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(mockHtml);
+        using var cts = new CancellationTokenSource();
 
+        var result = await _service.GetCikFromSymbolAsync("AAPL", cts.Token);
+
+        result.Should().Be("0000320193");
+        _clientMock.Verify(x => x.GetAsync(Url, cts.Token), Times.Once);
+        _clientMock.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("aapl", "AAPL")]
+    [InlineData("  AaPl ", "AAPL")]
+    [InlineData("brk.b", "BRK-B")]
+    [InlineData("BRK.B", "BRK-B")]
+    public async Task FindTickerAsync_UnnormalizedSymbol_ReturnsMatch(string symbol, string expected)
+    {
+        var result = await _service.FindTickerAsync(symbol);
+
+        result.Should().NotBeNull();
+        result!.Ticker.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task FindTickerAsync_UnknownSymbol_ReturnsNull()
+    {
+        var result = await _service.FindTickerAsync("NOPE");
+
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetTickersAsync_ValidFile_ReturnsAllEntries()
+    {
+        var result = await _service.GetTickersAsync();
+
+        result.Should().HaveCount(2);
+        result[0].Cik.Should().Be(320193);
+        result[0].Ticker.Should().Be("AAPL");
+        result[0].Title.Should().Be("Apple Inc.");
+    }
+
+    [Theory]
+    [InlineData("320193", "0000320193")]
+    [InlineData(" 320193 ", "0000320193")]
+    [InlineData("1234567890", "1234567890")]
+    public async Task GetCikFromSymbolAsync_NumericCik_ReturnsPaddedWithoutHttpCall(string input, string expected)
+    {
+        var result = await _service.GetCikFromSymbolAsync(input);
+
+        result.Should().Be(expected);
+        _clientMock.VerifyNoOtherCalls();
+        _cacheMock.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("INVALID")]
+    [InlineData("12345678901")]
+    public async Task GetCikFromSymbolAsync_NoMatchingTicker_ThrowsInvalidOperationException(string symbol)
+    {
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _service.GetCikFromSymbolAsync("INVALID"));
+            _service.GetCikFromSymbolAsync(symbol));
 
-        exception.Message.Should().Contain("No matching ticker symbol");
-        exception.Message.Should().Contain("INVALID");
+        exception.Message.Should().Be($"No matching ticker symbol in the SEC database for '{symbol}'.");
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync unable to parse CIK throws InvalidOperationException")]
-    public async Task GetCikFromSymbolAsync_UnableToParseoCik_ThrowsInvalidOperationException()
+    [Fact]
+    public async Task GetCikFromSymbolAsync_CacheHit_DoesNotCallClient()
     {
-        var mockHtml = "<html><body>Some content without proper CIK format</body></html>";
-        _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(mockHtml);
-
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _service.GetCikFromSymbolAsync("AAPL"));
-
-        exception.Message.Should().Contain("Unable to parse CIK");
-        exception.Message.Should().Contain("AAPL");
-    }
-
-    [Fact(DisplayName = "GetCikFromSymbolAsync with valid symbol returns CIK")]
-    public async Task GetCikFromSymbolAsync_ValidSymbol_ReturnsCik()
-    {
-        var mockHtml = @"
-            <html>
-            <body>
-                <div>
-                    <acronym title='Central Index Key'>CIK</acronym>
-                    <a href='/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193'>0000320193 </a>
-                </div>
-            </body>
-            </html>";
-
-        _clientMock.Setup(x => x.GetAsync(
-                It.Is<string>(url => url.Contains("CIK=AAPL")),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(mockHtml);
+        _cacheMock.Setup(x => x.GetAsync<string>(CacheKey)).ReturnsAsync(Json);
 
         var result = await _service.GetCikFromSymbolAsync("AAPL");
 
         result.Should().Be("0000320193");
-        _clientMock.Verify(x => x.GetAsync(
-            "https://www.sec.gov/cgi-bin/browse-edgar?CIK=AAPL&owner=exclude",
-            It.IsAny<CancellationToken>()), Times.Once);
+        _clientMock.VerifyNoOtherCalls();
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync respects cancellation token")]
-    public async Task GetCikFromSymbolAsync_WithCancellationToken_RespectsToken()
+    [Fact]
+    public async Task GetTickersAsync_CacheMiss_CachesRawJsonFor24Hours()
     {
-        var cts = new CancellationTokenSource();
-        cts.Cancel();
+        await _service.GetTickersAsync();
 
-        _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TaskCanceledException());
-
-        await Assert.ThrowsAsync<TaskCanceledException>(() =>
-            _service.GetCikFromSymbolAsync("AAPL", cts.Token));
+        _cacheMock.Verify(x => x.SetAsync(CacheKey, Json, TimeSpan.FromHours(24)), Times.Once);
     }
 
-    [Fact(DisplayName = "GetCikFromSymbolAsync constructs correct URL")]
-    public async Task GetCikFromSymbolAsync_ConstructsCorrectUrl()
+    [Theory]
+    [InlineData("<html>not json</html>")]
+    [InlineData("null")]
+    [InlineData("""{"0":null}""")]
+    [InlineData("""{"0":{"ticker":"AAPL","title":"Apple Inc."}}""")]
+    [InlineData("""{"0":{"cik_str":320193,"title":"Apple Inc."}}""")]
+    public async Task GetTickersAsync_MalformedJson_ThrowsSecEdgarExceptionWithoutCaching(string json)
     {
-        var mockHtml = @"
-            <html>
-            <body>
-                <div>
-                    <acronym title='Central Index Key'>CIK</acronym>
-                    <a href='/cgi-bin/browse-edgar?action=getcompany&CIK=0001234567'>0001234567 </a>
-                </div>
-            </body>
-            </html>";
-
         _clientMock.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(mockHtml);
+            .ReturnsAsync(json);
 
-        await _service.GetCikFromSymbolAsync("MSFT");
+        var exception = await Assert.ThrowsAsync<SecEdgarException>(() => _service.GetTickersAsync());
 
-        _clientMock.Verify(x => x.GetAsync(
-            "https://www.sec.gov/cgi-bin/browse-edgar?CIK=MSFT&owner=exclude",
-            It.IsAny<CancellationToken>()), Times.Once);
+        exception.Message.Should().Be("Unable to parse SEC company ticker file.");
+        exception.InnerException.Should().BeOfType<JsonException>();
+        _cacheMock.Verify(
+            x => x.SetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>()),
+            Times.Never);
     }
 }

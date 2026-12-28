@@ -11,12 +11,12 @@ public class EdgarSearchResponse
     public EdgarSearchResult[] Results { get; set; } = Array.Empty<EdgarSearchResult>();
 
     /// <summary>
-    /// URL for the next page of results (if available)
+    /// Opaque token for the next page of results (if available)
     /// </summary>
-    public string? NextPageUrl { get; set; }
+    public string? NextCursor { get; set; }
 
     /// <summary>
     /// Whether there is a next page available
     /// </summary>
-    public bool HasNextPage => !string.IsNullOrEmpty(NextPageUrl);
+    public bool HasNextPage => !string.IsNullOrEmpty(NextCursor);
 }

@@ -1,191 +1,210 @@
+using System.Buffers.Text;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
-using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Fillings;
+using Moedim.Edgar.Models.Submissions;
 
 namespace Moedim.Edgar.Services.Impl;
 
 /// <summary>
-/// Service implementation for searching SEC Edgar filings
+/// Service implementation for searching SEC Edgar filings using the submissions data
 /// </summary>
-public class EdgarSearchService(ISecEdgarClient client, ILogger<EdgarSearchService>? logger = null) : IEdgarSearchService
+public class EdgarSearchService(
+    ISubmissionsService submissions,
+    ICompanyLookupService lookup,
+    ILogger<EdgarSearchService>? logger = null) : IEdgarSearchService
 {
-    private readonly ISecEdgarClient _client = client ?? throw new ArgumentNullException(nameof(client));
+    private const int CursorVersion = 1;
+    private const int MaxPageSize = 1000;
+
+    private static readonly HashSet<string> OwnershipForms =
+        new(["3", "4", "5", "3/A", "4/A", "5/A"], StringComparer.OrdinalIgnoreCase);
+
+    private readonly ISubmissionsService _submissions = submissions ?? throw new ArgumentNullException(nameof(submissions));
+    private readonly ICompanyLookupService _lookup = lookup ?? throw new ArgumentNullException(nameof(lookup));
     private readonly ILogger<EdgarSearchService>? _logger = logger;
 
     /// <inheritdoc/>
     public async Task<EdgarSearchResponse> SearchAsync(EdgarSearchQuery query, CancellationToken cancellationToken = default)
     {
-        if (query == null) throw new ArgumentNullException(nameof(query));
-        if (string.IsNullOrWhiteSpace(query.Symbol))
-            throw new ArgumentException("Symbol is required", nameof(query));
-
-        var url = BuildSearchUrl(query);
-        _logger?.LogDebug("Searching Edgar filings: {Url}", url);
-
-        var html = await _client.GetAsync(url, cancellationToken);
-        return ParseSearchResponse(html);
+        var state = await CreateStateAsync(query, cancellationToken);
+        return await GetPageAsync(state, cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async Task<EdgarSearchResponse> NextPageAsync(string nextPageUrl, CancellationToken cancellationToken = default)
+    public async Task<EdgarSearchResponse> NextPageAsync(string cursor, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(nextPageUrl))
-            throw new ArgumentException("Next page URL is required", nameof(nextPageUrl));
-
-        _logger?.LogDebug("Getting next page of Edgar search results: {Url}", nextPageUrl);
-
-        var html = await _client.GetAsync(nextPageUrl, cancellationToken);
-        return ParseSearchResponse(html);
+        var state = DecodeCursor(cursor);
+        return await GetPageAsync(state, cancellationToken);
     }
 
-    private string BuildSearchUrl(EdgarSearchQuery query)
+    /// <inheritdoc/>
+    public async IAsyncEnumerable<EdgarSearchResult> SearchAllAsync(
+        EdgarSearchQuery query,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var url = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany";
-        url += $"&CIK={query.Symbol}";
+        var state = await CreateStateAsync(query, cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(query.FilingType))
+        await foreach (var filing in FindMatchesAsync(state, cancellationToken))
         {
-            url += $"&type={query.FilingType}";
+            yield return ToResult(filing);
         }
-
-        if (query.PriorTo.HasValue)
-        {
-            var date = query.PriorTo.Value;
-            var dateStr = $"{date.Year:0000}{date.Month:00}{date.Day:00}";
-            url += $"&dateb={dateStr}";
-        }
-
-        url += query.OwnershipFilter switch
-        {
-            EdgarSearchOwnershipFilter.Exclude => "&owner=exclude",
-            EdgarSearchOwnershipFilter.Include => "&owner=include",
-            EdgarSearchOwnershipFilter.Only => "&owner=only",
-            _ => "&owner=exclude"
-        };
-
-        var count = query.ResultsPerPage switch
-        {
-            EdgarSearchResultsPerPage.Entries10 => 10,
-            EdgarSearchResultsPerPage.Entries20 => 20,
-            EdgarSearchResultsPerPage.Entries40 => 40,
-            EdgarSearchResultsPerPage.Entries80 => 80,
-            EdgarSearchResultsPerPage.Entries100 => 100,
-            _ => 40
-        };
-        url += $"&count={count}";
-
-        return url;
     }
 
-    private EdgarSearchResponse ParseSearchResponse(string html)
+    private async Task<SearchState> CreateStateAsync(EdgarSearchQuery query, CancellationToken cancellationToken)
     {
-        var response = new EdgarSearchResponse();
+        ArgumentNullException.ThrowIfNull(query);
+        if (string.IsNullOrWhiteSpace(query.Symbol))
+            throw new ArgumentException("Symbol is required", nameof(query));
+        if (query.PageSize is < 1 or > MaxPageSize)
+            throw new ArgumentOutOfRangeException(nameof(query), query.PageSize, "PageSize must be between 1 and 1000.");
 
-        // Check for errors
-        if (html.Contains("No matching Ticker Symbol."))
-        {
-            throw new InvalidOperationException("No matching Ticker Symbol.");
-        }
+        var cik = await _lookup.GetCikFromSymbolAsync(query.Symbol, cancellationToken);
 
-        // Find the results table
-        var tableStart = html.IndexOf("tableFile2");
-        var tableEnd = html.IndexOf("</table>", tableStart + 1);
+        return new SearchState(
+            CursorVersion,
+            long.Parse(cik, CultureInfo.InvariantCulture),
+            query.FilingType,
+            query.PriorTo?.Date,
+            query.FiledAfter?.Date,
+            query.OwnershipFilter,
+            query.PageSize,
+            Skip: 0);
+    }
 
-        if (tableStart == -1 || tableEnd == -1)
-        {
-            // No results found
-            return response;
-        }
-
-        var tableHtml = html.Substring(tableStart, tableEnd - tableStart);
-        var rows = tableHtml.Split(new[] { "<tr" }, StringSplitOptions.None);
+    private async Task<EdgarSearchResponse> GetPageAsync(SearchState state, CancellationToken cancellationToken)
+    {
+        _logger?.LogDebug("Searching filings for CIK {Cik}, skipping {Skip}", state.Cik, state.Skip);
 
         var results = new List<EdgarSearchResult>();
+        var skipped = 0;
+        string? nextCursor = null;
 
-        // Skip first 2 rows (header rows)
-        for (int i = 2; i < rows.Length; i++)
+        await foreach (var filing in FindMatchesAsync(state, cancellationToken))
         {
-            var cols = rows[i].Split(new[] { "<td" }, StringSplitOptions.None);
-
-            if (cols.Length > 4)
+            if (skipped < state.Skip)
             {
-                var result = new EdgarSearchResult();
-
-                // Filing type (column 1)
-                result.Filing = ExtractText(cols[1]);
-
-                // Documents URL (column 2)
-                var documentsLink = ExtractAttribute(cols[2], "href", "documentsbutton");
-                if (!string.IsNullOrEmpty(documentsLink))
-                {
-                    result.DocumentsUrl = "https://www.sec.gov" + documentsLink;
-                }
-
-                // Interactive data URL (column 2)
-                var interactiveLink = ExtractAttribute(cols[2], "href", "interactiveDataBtn");
-                if (!string.IsNullOrEmpty(interactiveLink))
-                {
-                    result.InteractiveDataUrl = "https://www.sec.gov" + interactiveLink.Replace("&amp;", "&");
-                }
-
-                // Description (column 3)
-                result.Description = ExtractText(cols[3]);
-
-                // Filing date (column 4)
-                var dateStr = ExtractText(cols[4]);
-                if (DateTime.TryParse(dateStr, out var filingDate))
-                {
-                    result.FilingDate = filingDate;
-                }
-
-                results.Add(result);
+                skipped++;
+                continue;
             }
+
+            // One match beyond the page proves there is a next page
+            if (results.Count == state.PageSize)
+            {
+                nextCursor = EncodeCursor(state with { Skip = state.Skip + state.PageSize });
+                break;
+            }
+
+            results.Add(ToResult(filing));
         }
 
-        response.Results = results.ToArray();
+        return new EdgarSearchResponse { Results = [.. results], NextCursor = nextCursor };
+    }
 
-        // Check for next page
-        var nextButtonText = "<input type=\"button\" value=\"Next ";
-        var nextButtonIndex = html.IndexOf(nextButtonText);
-        if (nextButtonIndex != -1)
+    private async IAsyncEnumerable<SubmissionFiling> FindMatchesAsync(
+        SearchState state,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var filing in SubmissionsService.EnumerateFilingsAsync(_submissions, state.Cik, cancellationToken))
         {
-            var locationIndex = html.IndexOf(".location", nextButtonIndex);
-            if (locationIndex != -1)
+            if (IsMatch(filing, state))
             {
-                var urlStart = html.IndexOf("'", locationIndex) + 1;
-                var urlEnd = html.IndexOf("'", urlStart);
-                var nextUrl = html.Substring(urlStart, urlEnd - urlStart);
-                response.NextPageUrl = "https://www.sec.gov" + nextUrl;
+                yield return filing;
             }
         }
-
-        return response;
     }
 
-    private string ExtractText(string html)
+    private static bool IsMatch(SubmissionFiling filing, SearchState state)
     {
-        var start = html.IndexOf('>');
-        if (start == -1) return string.Empty;
+        if (!string.IsNullOrWhiteSpace(state.Form)
+            && !filing.Form.Equals(state.Form, StringComparison.OrdinalIgnoreCase)
+            && !filing.Form.StartsWith(state.Form + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
 
-        var end = html.IndexOf('<', start + 1);
-        if (end == -1) end = html.Length;
+        // DateTime.MinValue means the date is unknown, so it cannot satisfy either bound
+        if (filing.FilingDate == DateTime.MinValue && (state.PriorTo.HasValue || state.FiledAfter.HasValue))
+        {
+            return false;
+        }
 
-        return html.Substring(start + 1, end - start - 1).Trim();
+        if (filing.FilingDate > state.PriorTo || filing.FilingDate < state.FiledAfter)
+        {
+            return false;
+        }
+
+        return state.Ownership switch
+        {
+            EdgarSearchOwnershipFilter.Exclude => !OwnershipForms.Contains(filing.Form),
+            EdgarSearchOwnershipFilter.Only => OwnershipForms.Contains(filing.Form),
+            _ => true
+        };
     }
 
-    private string ExtractAttribute(string html, string attribute, string searchText)
+    private static EdgarSearchResult ToResult(SubmissionFiling filing)
     {
-        var searchIndex = html.IndexOf(searchText);
-        if (searchIndex == -1) return string.Empty;
+        var folder = $"https://www.sec.gov/Archives/edgar/data/{filing.Cik}/{filing.AccessionNumber.Replace("-", "")}";
 
-        var attrIndex = html.LastIndexOf(attribute, searchIndex);
-        if (attrIndex == -1) return string.Empty;
-
-        var valueStart = html.IndexOf('"', attrIndex) + 1;
-        var valueEnd = html.IndexOf('"', valueStart);
-
-        if (valueStart == 0 || valueEnd == -1) return string.Empty;
-
-        return html.Substring(valueStart, valueEnd - valueStart);
+        return new EdgarSearchResult
+        {
+            Filing = filing.Form,
+            Description = filing.PrimaryDocDescription,
+            FilingDate = filing.FilingDate,
+            AccessionNumber = filing.AccessionNumber,
+            ReportDate = filing.ReportDate,
+            AcceptanceDateTime = filing.AcceptanceDateTime,
+            PrimaryDocument = filing.PrimaryDocument,
+            Items = filing.Items,
+            IsXbrl = filing.IsXbrl,
+            IsInlineXbrl = filing.IsInlineXbrl,
+            DocumentsUrl = $"{folder}/{filing.AccessionNumber}-index.htm",
+            PrimaryDocumentUrl = string.IsNullOrEmpty(filing.PrimaryDocument) ? null : $"{folder}/{filing.PrimaryDocument}",
+            InteractiveDataUrl = filing.IsXbrl
+                ? $"https://www.sec.gov/cgi-bin/viewer?action=view&cik={filing.Cik}&accession_number={filing.AccessionNumber}&xbrl_type=v"
+                : null
+        };
     }
+
+    private static string EncodeCursor(SearchState state) =>
+        Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(state));
+
+    private static SearchState DecodeCursor(string cursor)
+    {
+        const string message = "Invalid search cursor.";
+
+        if (string.IsNullOrWhiteSpace(cursor))
+            throw new ArgumentException(message, nameof(cursor));
+
+        SearchState? state;
+        try
+        {
+            state = JsonSerializer.Deserialize<SearchState>(Base64Url.DecodeFromChars(cursor));
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            throw new ArgumentException(message, nameof(cursor), ex);
+        }
+
+        if (state is not { Version: CursorVersion, Cik: > 0, PageSize: >= 1 and <= MaxPageSize, Skip: >= 0 }
+            || !Enum.IsDefined(state.Ownership))
+        {
+            throw new ArgumentException(message, nameof(cursor));
+        }
+
+        return state;
+    }
+
+    private sealed record SearchState(
+        [property: JsonPropertyName("v")] int Version,
+        [property: JsonPropertyName("cik")] long Cik,
+        [property: JsonPropertyName("form")] string? Form,
+        [property: JsonPropertyName("priorTo")] DateTime? PriorTo,
+        [property: JsonPropertyName("filedAfter")] DateTime? FiledAfter,
+        [property: JsonPropertyName("ownership")] EdgarSearchOwnershipFilter Ownership,
+        [property: JsonPropertyName("pageSize")] int PageSize,
+        [property: JsonPropertyName("skip")] int Skip);
 }
