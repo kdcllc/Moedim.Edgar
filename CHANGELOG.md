@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ModelContextProtocol` is upgraded to 2.5.0
 - The MCP `GetNextFilingsPage` tool takes `cursor`
 - The MCP `SearchCompanyFilings` output returns `NextCursor` instead of `NextPageUrl`
+- The MCP `search_company_filings` `maxResults` parameter is now the page size (default 10, clamped to 1-100)
 - The MCP server no longer reads `EDGAR_REQUEST_DELAY_MS`; use `EDGAR_MAX_REQUESTS_PER_SECOND`
 - `RequestDelay` is obsolete and ignored; unless `RetryDelay` is set, the default retry base delay is now `TimeoutDelay` (2 s) instead of `RequestDelay` (250 ms)
 - The `CompanyLookupService` constructor now requires `ICacheService`
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SecEdgarOptions.MaxRequestsPerSecond` and `AccessDeniedCooldown`
 - MCP tool annotations
 - `EDGAR_MAX_REQUESTS_PER_SECOND` environment variable for the MCP server
+- `filedAfter`, `priorTo` and `ownership` (default `exclude`) parameters on the MCP `search_company_filings` tool
 
 ### Changed
 
@@ -44,10 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Filings with an unparseable date are excluded when any date bound (`PriorTo` or `FiledAfter`) is set
 - All request attempts, including retries, share a token-bucket rate limiter
 - Responses are requested with gzip/deflate compression
+- The console sample turns off framework logging, so a failed command prints only its own error output
 
 ### Fixed
 
 - MCP tool count documentation (15 tools)
+- The packed `.mcp/server.json` carries the real package version and declares the MCP server environment variables (`EDGAR_EMAIL` required)
+- Invalid MCP server configuration prints a one-line error to stderr and exits with code 1 instead of crashing with stack traces
 
 ### Migration
 

@@ -1,7 +1,7 @@
 # Moedim.Edgar.Mcp - MCP Server for SEC EDGAR Data
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v1.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
+[![NuGet](https://img.shields.io/badge/nuget-v2.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
 [![License](https://img.shields.io/badge/license-MIT-green)](../../LICENSE)
 
 A Model Context Protocol (MCP) server that provides AI assistants with access to SEC EDGAR filings and financial data. Built with the [ModelContextProtocol](https://www.nuget.org/packages/ModelContextProtocol) C# SDK and the [Moedim.Edgar](https://www.nuget.org/packages/Moedim.Edgar) library.
@@ -49,7 +49,7 @@ Create or update `.vscode/mcp.json` in your workspace:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "1.0.0",
+        "2.0.0",
         "--yes"
       ]
     }
@@ -70,7 +70,7 @@ Create or update `.mcp.json` in your solution directory:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "1.0.0",
+        "2.0.0",
         "--yes"
       ]
     }
@@ -145,28 +145,39 @@ dotnet nuget push bin/Release/*.nupkg \
 
 ## Available Tools
 
-The MCP server provides 17 tools organized into functional categories:
+The MCP server provides 15 tools organized into functional categories:
 
-### Company Information (3 tools)
+### Company Information (4 tools)
 - `get_company_facts` - Retrieve all financial facts for a company by CIK
 - `get_company_concept` - Get specific financial concept data (e.g., Revenues, Assets)
 - `get_cik_from_symbol` - Convert ticker symbol to CIK number
+- `list_common_concepts` - List common XBRL financial concepts
 
-### Filing Search & Discovery (3 tools)
+### Filing Search & Discovery (5 tools)
 - `search_company_filings` - Search filings by company symbol or CIK with filters
 - `get_latest_filings` - Retrieve the most recent filings across all companies
 - `get_filing_details` - Get comprehensive metadata about a specific filing
+- `get_next_filings_page` - Get the next page of search results using a cursor
+- `list_common_form_types` - List common SEC form types and their purposes
 
-### Document Retrieval (3 tools)
+### Document Retrieval (4 tools)
 - `get_filing_document` - Download complete filing as Markdown or HTML
 - `preview_filing_sections` - List available sections in a filing
 - `get_filing_sections` - Extract specific sections from a filing
+- `get_document_format_files` - List the document format files (HTML, PDF, etc.) in a filing
 
 ### Filing Metadata (2 tools)
 - `get_cik_from_filing` - Extract CIK from a filing document URL
 - `get_data_files` - List structured data files (XML, XBRL, JSON) for a filing
 
 See [TOOLS.md](TOOLS.md) for detailed documentation of all available tools.
+
+## Configuration
+
+- `EDGAR_EMAIL` - Contact email that SEC fair-access policy expects. It is declared required in [server.json](.mcp/server.json); if unset, the server falls back to a placeholder.
+- `EDGAR_MAX_REQUESTS_PER_SECOND` - Maximum SEC requests per second, 1-10 (default: 8).
+
+Every tool is read-only and non-destructive, and all but `list_common_concepts` and `list_common_form_types` are open-world. Invalid configuration makes the server exit with code 1 and print a one-line error to stderr for each failed check.
 
 ## Technical Details
 
@@ -193,7 +204,9 @@ Moedim.Edgar.Mcp/
 ├── .mcp/
 │   └── server.json          # MCP server metadata
 ├── Tools/
-│   └── RandomNumberTools.cs # MCP tools implementation
+│   ├── CompanyDataTools.cs    # Company data tools
+│   ├── FilingDetailsTools.cs  # Filing details tools
+│   └── FilingSearchTools.cs   # Filing search tools
 ├── Program.cs               # Application entry point
 ├── README.md                # This file
 └── Moedim.Edgar.Mcp.csproj  # Project configuration

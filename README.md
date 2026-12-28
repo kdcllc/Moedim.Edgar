@@ -3,7 +3,7 @@
 C# .NET library for accessing the Security Exchange Commission's EDGAR database with modern async/await patterns and dependency injection support.
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v1.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
+[![NuGet](https://img.shields.io/badge/nuget-v2.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![Stand With Israel](https://raw.githubusercontent.com/kdcllc/Moedim.Mapper/main/img/IStandWithIsrael.png)
@@ -21,7 +21,7 @@ C# .NET library for accessing the Security Exchange Commission's EDGAR database 
 - **Retry Logic** - Built-in retry mechanism for handling rate limiting and transient failures
 - **Configurable** - Flexible options pattern for customizing behavior
 - **Well-Documented** - Comprehensive XML documentation on all public APIs
-- **Multi-Framework Support** - Targets .NET 8.0
+- **.NET 10** - Targets net10.0
 - **📄 Document Retrieval** - Download complete SEC filings as clean Markdown or HTML
 - **✂️ Intelligent Section Extraction** - Parse and extract specific sections from filings (Risk Factors, MD&A, etc.)
 - **🔍 Section Preview** - Browse filing sections before downloading full content
@@ -89,12 +89,12 @@ For AI assistant integration via Model Context Protocol (MCP), install the compa
 
 ```bash
 # Install via dnx (recommended)
-dnx Moedim.Edgar.Mcp --version 1.0.0 --yes
+dnx Moedim.Edgar.Mcp --version 2.0.0 --yes
 ```
 
 The MCP server provides:
 
-- **17 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
+- **15 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
 - **6 guided prompts** for structured analysis workflows (company assessment, peer comparison, change tracking, and more)
 
 See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for full documentation.
@@ -104,14 +104,14 @@ See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for full do
 ### 1. Configure Services
 
 ```csharp
-using Moedim.Edgar.Extensions;
+using Microsoft.Extensions.DependencyInjection;
 
 services.AddSecEdgar(options =>
 {
     options.AppName = "YourCompany";
     options.AppVersion = "1.0.0";
     options.Email = "your@email.com";
-    options.RequestDelay = TimeSpan.FromMilliseconds(100);
+    options.MaxRequestsPerSecond = 8;
     options.MaxRetryCount = 3;
 });
 ```
@@ -119,7 +119,8 @@ services.AddSecEdgar(options =>
 ### 2. Use the Services
 
 ```csharp
-using Moedim.Edgar.Models;
+using Moedim.Edgar.Models.Data;
+using Moedim.Edgar.Services;
 
 public class FinancialDataService
 {
@@ -156,13 +157,13 @@ var facts = await companyFactsService.QueryAsync(320193);
 
 // Access company information
 Console.WriteLine($"Company: {facts.EntityName}");
-Console.WriteLine($"CIK: {facts.Cik}");
+Console.WriteLine($"CIK: {facts.CIK}");
 
 // Iterate through facts
-foreach (var fact in facts.Facts)
+foreach (var fact in facts.Facts ?? [])
 {
     Console.WriteLine($"Concept: {fact.Label}");
-    Console.WriteLine($"Value: {fact.Value}");
+    Console.WriteLine($"Data points: {fact.DataPoints?.Length ?? 0}");
 }
 ```
 
@@ -173,9 +174,9 @@ foreach (var fact in facts.Facts)
 var revenues = await companyConceptService.QueryAsync(320193, "Revenues");
 
 // Access data points
-foreach (var dataPoint in revenues.DataPoints)
+foreach (var dataPoint in revenues.Result?.DataPoints ?? [])
 {
-    Console.WriteLine($"Period: {dataPoint.FiscalPeriod}");
+    Console.WriteLine($"Period: {dataPoint.Period}");
     Console.WriteLine($"Value: {dataPoint.Value:C}");
     Console.WriteLine($"Filed: {dataPoint.Filed:d}");
 }
@@ -231,6 +232,71 @@ var result = await filingDetailsService.GetFilingSectionsAsync(
 Console.WriteLine(result.MergedContent); // Clean markdown of selected sections
 ```
 
+## New in 2.0
+
+The library targets `net10.0`. See [CHANGELOG.md](CHANGELOG.md) for breaking changes and migration notes.
+
+### Ticker Lookup
+
+`ICompanyLookupService` reads the SEC `company_tickers.json` file, which is cached for 24 hours.
+
+```csharp
+CompanyTicker? apple = await companyLookupService.FindTickerAsync("AAPL");
+Console.WriteLine($"{apple?.Title}: {apple?.PaddedCik}");
+
+IReadOnlyList<CompanyTicker> tickers = await companyLookupService.GetTickersAsync();
+
+// 10-digit, zero-padded CIK
+string cik = await companyLookupService.GetCikFromSymbolAsync("AAPL");
+```
+
+`CompanyTicker` is in the `Moedim.Edgar.Models.Companies` namespace.
+
+### Filing Search and Paging
+
+`IEdgarSearchService` searches the SEC submissions JSON. `PageSize` accepts 1 to 1000 (default 40).
+
+```csharp
+var query = new EdgarSearchQuery
+{
+    Symbol = "AAPL",
+    FilingType = "10-K",
+    FiledAfter = new DateTime(2020, 1, 1),
+    PageSize = 10
+};
+
+// Cursor paging
+var page = await edgarSearchService.SearchAsync(query);
+if (page.NextCursor is { } cursor)
+{
+    page = await edgarSearchService.NextPageAsync(cursor);
+}
+
+// Or stream every match
+await foreach (var filing in edgarSearchService.SearchAllAsync(query))
+{
+    Console.WriteLine($"{filing.FilingDate:yyyy-MM-dd} {filing.AccessionNumber} {filing.PrimaryDocumentUrl}");
+}
+```
+
+Each result also carries `ReportDate`, `AcceptanceDateTime`, `PrimaryDocument`, `Items`, `IsXbrl` and `IsInlineXbrl`. `EdgarSearchQuery` is in the `Moedim.Edgar.Models.Fillings` namespace.
+
+### Fair Access and Access Denied
+
+- Every request, including retries, passes through a shared rate limiter (`MaxRequestsPerSecond`).
+- HTTP 403 is never retried. It throws `SecEdgarAccessDeniedException` and opens a cooldown (`AccessDeniedCooldown`, default 10 minutes) during which no requests are sent.
+
+```csharp
+try
+{
+    await companyFactsService.QueryAsync(320193);
+}
+catch (SecEdgarAccessDeniedException ex) // Moedim.Edgar.Client
+{
+    Console.WriteLine($"{ex.Message} Blocked until: {ex.BlockedUntil}");
+}
+```
+
 ## Configuration Options
 
 ```csharp
@@ -241,26 +307,31 @@ services.AddSecEdgar(options =>
     options.AppVersion = "1.0.0";
     options.Email = "your@email.com";
 
-    // Optional: Delay between requests (default: 250ms)
-    options.RequestDelay = TimeSpan.FromMilliseconds(100);
+    // Optional: Requests per second, 1 to 10 (default: 8)
+    options.MaxRequestsPerSecond = 8;
 
-    // Optional: Delay after rate limit hit (default: 2 seconds)
+    // Optional: Pause after SEC denies access with HTTP 403 (default: 10 minutes)
+    options.AccessDeniedCooldown = TimeSpan.FromMinutes(10);
+
+    // Optional: Delay after throttling or errors (default: 2 seconds)
     options.TimeoutDelay = TimeSpan.FromSeconds(1);
 
-    // Optional: Maximum retry attempts (default: 10)
+    // Optional: Maximum attempts, including the initial call (default: 10)
     options.MaxRetryCount = 3;
 
-    // Optional: Override retry behavior (defaults shown)
-    options.RetryCountOverride = 5; // total attempts including the initial call
-    options.RetryDelay = TimeSpan.FromSeconds(1); // fallback when no Retry-After header is returned
-    options.UseExponentialBackoff = true; // multiply delay after each retry
-    options.RetryBackoffMultiplier = 1.5; // growth factor for exponential strategy
+    // Optional: Override retry behavior
+    options.RetryCountOverride = 5; // replaces MaxRetryCount when set
+    options.RetryDelay = TimeSpan.FromSeconds(1); // used when no Retry-After header is returned (default: TimeoutDelay)
+    options.UseExponentialBackoff = true; // multiply delay after each retry (default: false)
+    options.RetryBackoffMultiplier = 1.5; // growth factor for exponential strategy (default: 2)
 });
 ```
 
+Network errors and HTTP 408, 429 and 5xx responses are retried; HTTP 403 is not. The default User-Agent is `{AppName}/{AppVersion} {Email}`; a custom `UserAgent` must contain an email address and no URL. `RequestDelay` is obsolete and ignored.
+
 ## Requirements
 
-- .NET 8.0 or later
+- .NET 10.0 or later
 - C# 11 or later (for consuming projects)
 - Visual Studio 2022 or Rider (for best IDE support)
 
@@ -269,9 +340,9 @@ services.AddSecEdgar(options =>
 - **Moedim.Edgar** - Core library with services, models, and extensions
   - `Services/` - SEC EDGAR client and service implementations
   - `Models/` - Data models and query types
-  - `Extensions/` - Dependency injection extensions
+  - `DependencyInjection/` - Dependency injection extensions
 - **Moedim.Edgar.Mcp** - Model Context Protocol server for AI assistant integration
-  - `Tools/` - MCP tool implementations (17 tools)
+  - `Tools/` - MCP tool implementations (15 tools)
   - `Prompts/` - Guided analysis workflows (6 prompts)
   - See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for details
 
@@ -284,6 +355,7 @@ services.AddSecEdgar(options =>
 - **ICompanyConceptService** - Service for querying specific financial concepts
 - **ICompanyLookupService** - Service for looking up company CIK from ticker symbol
 - **IEdgarSearchService** - Service for searching company filings
+- **ISubmissionsService** - Service for reading the SEC submissions JSON
 - **IEdgarLatestFilingsService** - Service for retrieving latest filings
 - **IFilingDetailsService** - Service for retrieving filing details, documents, and sections
 - **ICacheService** - Service for caching SEC EDGAR data (implemented as LocalFileCache)

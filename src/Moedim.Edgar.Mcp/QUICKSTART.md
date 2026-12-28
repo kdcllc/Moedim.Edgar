@@ -134,23 +134,25 @@ The `.vscode/mcp.json` file is already configured for local development:
 - `get_next_filings_page` - Pagination support
 - `list_common_form_types` - Reference guide for forms
 
-### Filing Details (5 tools)
+### Filing Details (7 tools)
 - `get_filing_details` - Complete filing information
-- `get_cik_from_filing` - Extract CIK from accession number
+- `get_cik_from_filing` - Extract CIK from a filing documents URL
 - `get_document_format_files` - Get all documents
 - `get_data_files` - Get structured data files
-- `get_primary_document_url` - Get main document URL
+- `get_filing_document` - Download a filing as Markdown or HTML
+- `preview_filing_sections` - List the sections in a filing
+- `get_filing_sections` - Extract specific sections
 
 See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 
 ## Environment Variables
 
 ### Required
-- `EDGAR_APP_NAME` - Your application name (for SEC user agent)
-- `EDGAR_APP_VERSION` - Your application version
-- `EDGAR_EMAIL` - Your email address (SEC requirement)
+- `EDGAR_EMAIL` - Your contact email, sent to the SEC in the User-Agent. Declared required in [server.json](.mcp/server.json); if unset, the server falls back to a placeholder.
 
 ### Optional
+- `EDGAR_APP_NAME` - Your application name for the SEC User-Agent (default: `Moedim.Edgar.Mcp`)
+- `EDGAR_APP_VERSION` - Your application version (default: `1.0.0`)
 - `EDGAR_MAX_REQUESTS_PER_SECOND` - Maximum SEC requests per second (default: 8, range: 1–10)
 - `EDGAR_MAX_RETRY_COUNT` - Maximum retry attempts (default: 3)
 
@@ -165,15 +167,15 @@ See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 
 ### 2. Event Monitoring
 ```
-1. Search for 8-K filings: search_company_filings(symbol, filingType="8-K")
-2. Review recent events: get_latest_filings(symbol)
-3. Deep dive: get_filing_details(accessionNumber)
+1. Search for 8-K filings: search_company_filings(symbol, formType="8-K")
+2. Review recent events: get_latest_filings(formType="8-K")  # across all companies
+3. Deep dive: get_filing_details(documentsUrl)
 ```
 
 ### 3. Data Extraction
 ```
 1. Find filing: search_company_filings
-2. Get data files: get_data_files(accessionNumber)
+2. Get data files: get_data_files(documentsUrl)
 3. Access XBRL/JSON data for analysis
 ```
 

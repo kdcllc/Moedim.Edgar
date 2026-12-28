@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "description": "MCP server for accessing SEC EDGAR filings and financial data. Provides tools to query company facts, concepts, and filings through the SEC's EDGAR database.",
+  "description": "MCP server for SEC EDGAR filings and financial data: company facts, concepts and filings.",
   "name": "io.github.kdcllc/Moedim.Edgar",
   "version": "0.0.0-dev",
   "packages": [

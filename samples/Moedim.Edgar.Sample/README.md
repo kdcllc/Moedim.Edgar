@@ -123,9 +123,11 @@ Retrieve detailed information about a specific filing using its documents URL.
 dotnet run -- filing-details <documents-url>
 ```
 
+The URL is a filing index page ending in `-index.htm`. The `filings` command prints these values on its `URL:` lines.
+
 **Example:**
 ```bash
-dotnet run -- filing-details "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193&type=10-K&dateb=&owner=exclude&count=10&search_text="
+dotnet run -- filing-details "https://www.sec.gov/Archives/edgar/data/320193/000032019323000106/0000320193-23-000106-index.htm"
 ```
 
 **Output:**
