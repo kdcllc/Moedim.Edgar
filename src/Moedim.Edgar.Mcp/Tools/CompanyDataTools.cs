@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 using Moedim.Edgar.Client;
+using Moedim.Edgar.Models.Data;
 using Moedim.Edgar.Services;
 
 namespace Moedim.Edgar.Mcp.Tools;
@@ -16,17 +17,20 @@ internal class CompanyDataTools
     private readonly ICompanyFactsService _companyFactsService;
     private readonly ICompanyConceptService _companyConceptService;
     private readonly ICompanyLookupService _companyLookupService;
+    private readonly IFramesService _framesService;
     private readonly ILogger<CompanyDataTools> _logger;
 
     public CompanyDataTools(
         ICompanyFactsService companyFactsService,
         ICompanyConceptService companyConceptService,
         ICompanyLookupService companyLookupService,
+        IFramesService framesService,
         ILogger<CompanyDataTools> logger)
     {
         _companyFactsService = companyFactsService;
         _companyConceptService = companyConceptService;
         _companyLookupService = companyLookupService;
+        _framesService = framesService;
         _logger = logger;
     }
 
@@ -98,12 +102,20 @@ internal class CompanyDataTools
     public async Task<string> GetCompanyConcept(
         [Description("The Central Index Key (CIK) of the company")] int cik,
         [Description("The XBRL tag name (e.g., 'Revenues', 'Assets', 'NetIncomeLoss', 'EarningsPerShareBasic')")] string tag,
+        [Description("The XBRL taxonomy (e.g., 'us-gaap', 'ifrs-full', 'dei', 'srt')")] string taxonomy = "us-gaap",
+        [Description("Remove repeats of the same fact across filings (grouped by unit, start and end)")] bool deduplicate = false,
         CancellationToken cancellationToken = default)
     {
         try
         {
             _logger.LogInformation("Querying concept {Tag} for CIK: {CIK}", tag, cik);
-            var concept = await _companyConceptService.QueryAsync(cik, tag, cancellationToken);
+            var concept = await _companyConceptService.QueryAsync(cik, taxonomy, tag, cancellationToken);
+
+            IReadOnlyList<FactDataPoint> dataPoints = concept.Result?.DataPoints ?? [];
+            if (deduplicate)
+            {
+                dataPoints = dataPoints.Deduplicate();
+            }
 
             var summary = new
             {
@@ -112,8 +124,8 @@ internal class CompanyDataTools
                 Tag = concept.Result?.Tag,
                 Label = concept.Result?.Label,
                 Description = concept.Result?.Description,
-                DataPointCount = concept.Result?.DataPoints?.Length ?? 0,
-                RecentDataPoints = concept.Result?.DataPoints?.OrderByDescending(dp => dp.Filed)
+                DataPointCount = dataPoints.Count,
+                RecentDataPoints = dataPoints.OrderByDescending(dp => dp.Filed)
                     .Take(5)
                     .Select(dp => new
                     {
@@ -121,7 +133,10 @@ internal class CompanyDataTools
                         dp.FiscalYear,
                         Period = dp.Period.ToString(),
                         dp.Filed,
-                        Form = dp.FromForm
+                        Form = dp.FromForm,
+                        dp.Unit,
+                        dp.AccessionNumber,
+                        dp.Frame
                     }).ToList()
             };
 
@@ -132,10 +147,82 @@ internal class CompanyDataTools
             _logger.LogWarning(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
             return AccessDeniedText.For(ex);
         }
+        catch (ArgumentException ex)
+        {
+            _logger.LogWarning(ex, "Invalid argument querying concept {Tag} for CIK: {CIK}", tag, cik);
+            return $"Error: {ex.Message}";
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
             return $"Error: Failed to retrieve concept '{tag}' for CIK {cik}. {ex.Message}";
+        }
+    }
+
+    [McpServerTool(Title = "Get XBRL frame", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [Description("Retrieves one XBRL fact per filer for a calendar period (SEC Frames API), to compare companies on a single concept. Returns the largest values first.")]
+    public async Task<string> GetFrame(
+        [Description("The XBRL tag name (e.g., 'Revenues', 'Assets', 'NetIncomeLoss')")] string tag,
+        [Description("Calendar year (2000-2100)")] int year,
+        [Description("Unit of measure (e.g., 'USD', 'shares', 'USD-per-shares')")] string unit = "USD",
+        [Description("Calendar quarter (1-4); omit for an annual period")] int? quarter = null,
+        [Description("Point-in-time value at the end of the quarter (e.g., balance sheet items); requires quarter")] bool instant = false,
+        [Description("The XBRL taxonomy (e.g., 'us-gaap', 'ifrs-full', 'dei', 'srt')")] string taxonomy = "us-gaap",
+        [Description("Maximum number of data points to return (1-200)")] int maxResults = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (instant && quarter is null)
+        {
+            return "Error: instant requires quarter";
+        }
+
+        try
+        {
+            var period = quarter is not { } q
+                ? FramePeriod.Annual(year)
+                : instant ? FramePeriod.Instant(year, q) : FramePeriod.Quarter(year, q);
+
+            _logger.LogInformation("Querying frame {Taxonomy}/{Tag}/{Unit}/{Period}", taxonomy, tag, unit, period);
+            var frame = await _framesService.GetFrameAsync(taxonomy, tag, unit, period, cancellationToken);
+
+            var summary = new
+            {
+                frame.Taxonomy,
+                frame.Tag,
+                Unit = frame.Uom,
+                Period = frame.Ccp,
+                frame.Label,
+                Count = frame.Pts,
+                Data = frame.Data.OrderByDescending(dp => dp.Val)
+                    .Take(Math.Clamp(maxResults, 1, 200))
+                    .Select(dp => new
+                    {
+                        dp.Cik,
+                        dp.EntityName,
+                        Location = dp.Loc,
+                        dp.Start,
+                        dp.End,
+                        Value = dp.Val,
+                        AccessionNumber = dp.Accn
+                    }).ToList()
+            };
+
+            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error querying frame for tag: {Tag}", tag);
+            return AccessDeniedText.For(ex);
+        }
+        catch (ArgumentException ex)
+        {
+            _logger.LogWarning(ex, "Invalid argument querying frame for tag: {Tag}", tag);
+            return $"Error: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error querying frame for tag: {Tag}", tag);
+            return $"Error: Failed to retrieve frame for '{tag}'. {ex.Message}";
         }
     }
 

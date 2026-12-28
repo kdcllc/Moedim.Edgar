@@ -1,11 +1,11 @@
 # Moedim.Edgar.Mcp Tools & Prompts Documentation
 
-This MCP server exposes 15 tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
+This MCP server exposes 16 tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
 
 ## Table of Contents
 
-- [Tools (15 total)](#tools)
-  - [Company Data Tools (4)](#-company-data-tools-4-tools)
+- [Tools (16 total)](#tools)
+  - [Company Data Tools (5)](#-company-data-tools-5-tools)
   - [Filing Search Tools (4)](#-filing-search-tools-4-tools)
   - [Filing Details Tools (7)](#-filing-details-tools-7-tools)
 - [Tool annotations](#tool-annotations)
@@ -19,7 +19,7 @@ This MCP server exposes 15 tools and 6 guided prompts for accessing and analyzin
 
 # Tools
 
-## 📊 Company Data Tools (4 tools)
+## 📊 Company Data Tools (5 tools)
 
 Tools for retrieving company financial facts and concepts from SEC EDGAR.
 
@@ -71,15 +71,19 @@ Get historical data for a specific financial concept (e.g., revenue, assets).
 
 - `cik` (integer, required): Company CIK number
 - `tag` (string, required): Concept tag (e.g., "Revenues", "Assets", "NetIncomeLoss")
+- `taxonomy` (string, optional): XBRL taxonomy (default: `us-gaap`; e.g., "ifrs-full", "dei", "srt")
+- `deduplicate` (boolean, optional): Remove repeats of the same fact across filings, grouped by unit, start and end (default: `false`)
 
-**Returns:** Historical data for the specified concept including values across different reporting periods and forms
+**Returns:** `CompanyName`, `CIK`, `Tag`, `Label`, `Description`, `DataPointCount` and `RecentDataPoints` (the 5 most recently filed), each with `Value`, `FiscalYear`, `Period`, `Filed`, `Form`, `Unit`, `AccessionNumber` and `Frame`. With `deduplicate`, the count and data points reflect the deduplicated list.
 
 **Example:**
 
 ```json
 {
   "cik": 320193,
-  "tag": "Revenues"
+  "tag": "Revenues",
+  "taxonomy": "us-gaap",
+  "deduplicate": true
 }
 ```
 
@@ -102,11 +106,45 @@ List commonly used financial concepts for reference.
 
 ---
 
+### 5. `get_frame`
+
+Get one XBRL fact per filer for a calendar period (SEC Frames API), to compare companies on a single concept.
+
+**Parameters:**
+
+- `tag` (string, required): Concept tag (e.g., "Revenues", "Assets")
+- `year` (integer, required): Calendar year (2000–2100)
+- `unit` (string, optional): Unit of measure (default: `USD`; e.g., "shares", "USD-per-shares")
+- `quarter` (integer, optional): Calendar quarter 1–4 (default: none, an annual period)
+- `instant` (boolean, optional): Point-in-time value at the end of the quarter; only valid with `quarter` (default: `false`)
+- `taxonomy` (string, optional): XBRL taxonomy (default: `us-gaap`)
+- `maxResults` (integer, optional): Data points to return (default: 25, clamped to 1–200)
+
+**Returns:** `Taxonomy`, `Tag`, `Unit`, `Period`, `Label`, `Count` (number of data points reported by SEC) and `Data` (largest `Value` first), each with `Cik`, `EntityName`, `Location`, `Start`, `End`, `Value` and `AccessionNumber`
+
+An invalid argument returns an `Error: ...` text.
+
+**Example:**
+
+```json
+{
+  "tag": "Assets",
+  "year": 2023,
+  "quarter": 4,
+  "instant": true,
+  "maxResults": 10
+}
+```
+
+**Annotations:** read-only, non-destructive, idempotent, open-world (calls SEC EDGAR).
+
+---
+
 ## 🔍 Filing Search Tools (4 tools)
 
 Tools for searching and discovering SEC filings.
 
-### 5. `search_company_filings`
+### 6. `search_company_filings`
 
 Search for a company's filings with flexible filtering options.
 
@@ -142,7 +180,7 @@ An invalid date or `ownership` value returns an `Error: ...` text.
 
 ---
 
-### 6. `get_latest_filings`
+### 7. `get_latest_filings`
 
 Get the most recent filings across all companies.
 
@@ -162,7 +200,7 @@ Get the most recent filings across all companies.
 
 ---
 
-### 7. `get_next_filings_page`
+### 8. `get_next_filings_page`
 
 Get the next page of search results from a previous search.
 
@@ -182,7 +220,7 @@ Get the next page of search results from a previous search.
 
 ---
 
-### 8. `list_common_form_types`
+### 9. `list_common_form_types`
 
 List commonly used SEC form types with descriptions.
 
@@ -204,7 +242,7 @@ List commonly used SEC form types with descriptions.
 
 Tools for accessing detailed filing information, documents, and intelligent section extraction.
 
-### 9. `get_filing_details`
+### 10. `get_filing_details`
 
 Get comprehensive details about a specific filing.
 
@@ -224,7 +262,7 @@ Get comprehensive details about a specific filing.
 
 ---
 
-### 10. `get_cik_from_filing`
+### 11. `get_cik_from_filing`
 
 Extract the company CIK from a filing documents URL.
 
@@ -244,7 +282,7 @@ Extract the company CIK from a filing documents URL.
 
 ---
 
-### 11. `get_document_format_files`
+### 12. `get_document_format_files`
 
 Get all document format files (HTML, XBRL, etc.) from a filing.
 
@@ -271,7 +309,7 @@ Get all document format files (HTML, XBRL, etc.) from a filing.
 
 ---
 
-### 12. `get_data_files`
+### 13. `get_data_files`
 
 Get structured data files (XML, JSON, XBRL) from a filing.
 
@@ -298,7 +336,7 @@ Get structured data files (XML, JSON, XBRL) from a filing.
 
 ---
 
-### 13. `get_filing_document`
+### 14. `get_filing_document`
 
 Download the complete content of a SEC filing document in markdown or HTML format.
 
@@ -324,7 +362,7 @@ Download the complete content of a SEC filing document in markdown or HTML forma
 
 ---
 
-### 14. `preview_filing_sections`
+### 15. `preview_filing_sections`
 
 Preview all available sections in a SEC filing WITHOUT retrieving full content. Returns section IDs, titles, and brief snippets.
 
@@ -374,7 +412,7 @@ Preview all available sections in a SEC filing WITHOUT retrieving full content. 
 
 ---
 
-### 15. `get_filing_sections`
+### 16. `get_filing_sections`
 
 Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdown format by default.
 
