@@ -12,6 +12,13 @@ on:
   push:
     branches:
       - master
+    # Publish only when the shipped packages can change; docs/CI/_memory-only pushes don't release.
+    # Use workflow_dispatch to publish manually otherwise.
+    paths:
+      - 'src/**'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'GitVersion.yml'
 
 # environment vars
 env:
