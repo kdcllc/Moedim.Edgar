@@ -45,7 +45,7 @@ public class SubmissionsService(ISecEdgarClient client, ILogger<SubmissionsServi
     /// <summary>
     /// Yields recent filings, then each overflow file in order. A file is requested only when enumeration reaches it.
     /// </summary>
-    internal static async IAsyncEnumerable<SubmissionFiling> EnumerateFilingsAsync(
+    private static async IAsyncEnumerable<SubmissionFiling> EnumerateFilingsAsync(
         ISubmissionsService submissions,
         long cik,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)

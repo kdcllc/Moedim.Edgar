@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Options;
 using Moedim.Edgar.Services;
+using Moedim.Edgar.Services.Impl;
 
 namespace Moedim.Edgar.UnitTests.DependencyInjection;
 
@@ -56,6 +57,25 @@ public class EdgarServiceCollectionExtensionsTests
         serviceProvider.GetService<IEdgarSearchService>().Should().NotBeNull();
         serviceProvider.GetService<IFilingDetailsService>().Should().NotBeNull();
         serviceProvider.GetService<ISecEdgarClient>().Should().NotBeNull();
+    }
+
+    [Fact(DisplayName = "AddSecEdgar resolves IFramesService")]
+    public void AddSecEdgar_FramesService_Resolves()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddLogging();
+
+        services.AddSecEdgar(options =>
+        {
+            options.AppName = "TestApp";
+            options.AppVersion = "1.0.0";
+            options.Email = "test@example.com";
+        });
+
+        using var serviceProvider = services.BuildServiceProvider();
+
+        serviceProvider.GetService<IFramesService>().Should().BeOfType<FramesService>();
     }
 
     [Fact(DisplayName = "AddSecEdgar configures options correctly")]

@@ -108,7 +108,7 @@ public class EdgarSearchService(
         SearchState state,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var filing in SubmissionsService.EnumerateFilingsAsync(_submissions, state.Cik, cancellationToken))
+        await foreach (var filing in _submissions.GetAllFilingsAsync(state.Cik, cancellationToken))
         {
             if (IsMatch(filing, state))
             {
