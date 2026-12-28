@@ -94,7 +94,7 @@ jobs:
         uses: NuGet/login@v1
         id: nuget_login
         with:
-          user: ${{ secrets.NUGET_USER }}
+          user: ${{ vars.NUGET_USER }} # repository variable (nuget.org profile name), not a secret
 
       - name: Publish Nuget Packages
         run: dotnet nuget push packages/*.nupkg --api-key ${{ steps.nuget_login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate -n
