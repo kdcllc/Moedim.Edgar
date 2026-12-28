@@ -66,4 +66,14 @@ public class SecEdgarOptions
     /// </summary>
     public string? Email { get; set; }
 
+    /// <summary>
+    /// Maximum number of requests sent per second (default: 8).
+    /// SEC fair access rules set a ceiling of 10 req/s.
+    /// </summary>
+    public int MaxRequestsPerSecond { get; set; } = 8;
+
+    /// <summary>
+    /// How long to stop sending requests after SEC denies access (default: 10 minutes).
+    /// </summary>
+    public TimeSpan AccessDeniedCooldown { get; set; } = TimeSpan.FromMinutes(10);
 }

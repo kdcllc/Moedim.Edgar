@@ -167,7 +167,7 @@ Get the next page of search results from a previous search.
 
 **Parameters:**
 
-- `nextPageUrl` (string, required): URL from a previous search result's `NextPageUrl` field
+- `cursor` (string, required): URL from a previous search result's `NextCursor` field
 
 **Returns:** Next page of search results
 
@@ -175,7 +175,7 @@ Get the next page of search results from a previous search.
 
 ```json
 {
-  "nextPageUrl": "https://efts.sec.gov/LATEST/search-index?page=2&..."
+  "cursor": "https://efts.sec.gov/LATEST/search-index?page=2&..."
 }
 ```
 

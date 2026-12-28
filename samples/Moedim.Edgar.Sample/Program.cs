@@ -156,7 +156,7 @@ static async Task GetFilings(IEdgarSearchService service, string tickerOrCik, st
     {
         Symbol = tickerOrCik,
         FilingType = formType,
-        ResultsPerPage = EdgarSearchResultsPerPage.Entries40
+        PageSize = 40
     };
 
     var response = await service.SearchAsync(query);

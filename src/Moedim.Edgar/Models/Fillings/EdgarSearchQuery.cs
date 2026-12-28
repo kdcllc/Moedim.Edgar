@@ -21,12 +21,17 @@ public class EdgarSearchQuery
     public DateTime? PriorTo { get; set; }
 
     /// <summary>
+    /// Only return filings filed after this date
+    /// </summary>
+    public DateTime? FiledAfter { get; set; }
+
+    /// <summary>
     /// Filter for ownership filings
     /// </summary>
     public EdgarSearchOwnershipFilter OwnershipFilter { get; set; } = EdgarSearchOwnershipFilter.Exclude;
 
     /// <summary>
-    /// Number of results per page
+    /// Number of results per page. Valid values are 1 to 1000 (default: 40).
     /// </summary>
-    public EdgarSearchResultsPerPage ResultsPerPage { get; set; } = EdgarSearchResultsPerPage.Entries40;
+    public int PageSize { get; set; } = 40;
 }

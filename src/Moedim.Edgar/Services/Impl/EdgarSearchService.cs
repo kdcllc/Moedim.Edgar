@@ -27,16 +27,20 @@ public class EdgarSearchService(ISecEdgarClient client, ILogger<EdgarSearchServi
     }
 
     /// <inheritdoc/>
-    public async Task<EdgarSearchResponse> NextPageAsync(string nextPageUrl, CancellationToken cancellationToken = default)
+    public async Task<EdgarSearchResponse> NextPageAsync(string cursor, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(nextPageUrl))
-            throw new ArgumentException("Next page URL is required", nameof(nextPageUrl));
+        if (string.IsNullOrWhiteSpace(cursor))
+            throw new ArgumentException("Next page URL is required", nameof(cursor));
 
-        _logger?.LogDebug("Getting next page of Edgar search results: {Url}", nextPageUrl);
+        _logger?.LogDebug("Getting next page of Edgar search results: {Url}", cursor);
 
-        var html = await _client.GetAsync(nextPageUrl, cancellationToken);
+        var html = await _client.GetAsync(cursor, cancellationToken);
         return ParseSearchResponse(html);
     }
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<EdgarSearchResult> SearchAllAsync(EdgarSearchQuery query, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException("Implemented in 2.0 task 04");
 
     private string BuildSearchUrl(EdgarSearchQuery query)
     {
@@ -63,14 +67,14 @@ public class EdgarSearchService(ISecEdgarClient client, ILogger<EdgarSearchServi
             _ => "&owner=exclude"
         };
 
-        var count = query.ResultsPerPage switch
+        // browse-edgar supports a fixed set of page sizes: round up, capped at 100.
+        var count = query.PageSize switch
         {
-            EdgarSearchResultsPerPage.Entries10 => 10,
-            EdgarSearchResultsPerPage.Entries20 => 20,
-            EdgarSearchResultsPerPage.Entries40 => 40,
-            EdgarSearchResultsPerPage.Entries80 => 80,
-            EdgarSearchResultsPerPage.Entries100 => 100,
-            _ => 40
+            <= 10 => 10,
+            <= 20 => 20,
+            <= 40 => 40,
+            <= 80 => 80,
+            _ => 100
         };
         url += $"&count={count}";
 
@@ -155,7 +159,7 @@ public class EdgarSearchService(ISecEdgarClient client, ILogger<EdgarSearchServi
                 var urlStart = html.IndexOf("'", locationIndex) + 1;
                 var urlEnd = html.IndexOf("'", urlStart);
                 var nextUrl = html.Substring(urlStart, urlEnd - urlStart);
-                response.NextPageUrl = "https://www.sec.gov" + nextUrl;
+                response.NextCursor = "https://www.sec.gov" + nextUrl;
             }
         }
 

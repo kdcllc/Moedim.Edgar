@@ -51,7 +51,7 @@ internal class FilingSearchTools
             {
                 TotalResults = response.Results?.Length ?? 0,
                 HasMore = response.HasNextPage,
-                NextPageUrl = response.NextPageUrl,
+                NextCursor = response.NextCursor,
                 Filings = response.Results?.Take(maxResults).Select(result => new
                 {
                     FormType = result.Filing,
@@ -112,22 +112,22 @@ internal class FilingSearchTools
     }
 
     [McpServerTool]
-    [Description("Gets the next page of filing search results using the URL from a previous search.")]
+    [Description("Gets the next page of filing search results using the cursor from a previous search.")]
     public async Task<string> GetNextFilingsPage(
-        [Description("The next page URL returned from a previous search")] string nextPageUrl,
+        [Description("The NextCursor value returned from a previous search")] string cursor,
         CancellationToken cancellationToken = default)
     {
         try
         {
             _logger.LogInformation("Fetching next page of results");
 
-            var response = await _searchService.NextPageAsync(nextPageUrl, cancellationToken);
+            var response = await _searchService.NextPageAsync(cursor, cancellationToken);
 
             var summary = new
             {
                 TotalResults = response.Results?.Length ?? 0,
                 HasMore = response.HasNextPage,
-                NextPageUrl = response.NextPageUrl,
+                NextCursor = response.NextCursor,
                 Filings = response.Results?.Select(result => new
                 {
                     FormType = result.Filing,

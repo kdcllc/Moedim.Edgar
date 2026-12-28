@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Moedim.Edgar.Client;
+using Moedim.Edgar.Models.Companies;
 
 namespace Moedim.Edgar.Services.Impl;
 
@@ -52,4 +53,12 @@ public class CompanyLookupService(
 
         return cik;
     }
+
+    /// <inheritdoc/>
+    public Task<CompanyTicker?> FindTickerAsync(string symbol, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException("Implemented in 2.0 task 03");
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<CompanyTicker>> GetTickersAsync(CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException("Implemented in 2.0 task 03");
 }

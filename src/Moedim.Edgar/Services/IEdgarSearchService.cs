@@ -18,8 +18,16 @@ public interface IEdgarSearchService
     /// <summary>
     /// Gets the next page of search results
     /// </summary>
-    /// <param name="nextPageUrl">The URL for the next page of results</param>
+    /// <param name="cursor">Opaque token taken from <see cref="EdgarSearchResponse.NextCursor"/></param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>A search response containing the next page of filing results</returns>
-    Task<EdgarSearchResponse> NextPageAsync(string nextPageUrl, CancellationToken cancellationToken = default);
+    Task<EdgarSearchResponse> NextPageAsync(string cursor, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Enumerates every result matching the query, across all pages
+    /// </summary>
+    /// <param name="query">The search query parameters</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>An asynchronous sequence of filing results</returns>
+    IAsyncEnumerable<EdgarSearchResult> SearchAllAsync(EdgarSearchQuery query, CancellationToken cancellationToken = default);
 }

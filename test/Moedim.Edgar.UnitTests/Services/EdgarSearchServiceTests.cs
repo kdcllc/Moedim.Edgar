@@ -119,7 +119,7 @@ public class EdgarSearchServiceTests : IDisposable
             FilingType = "10-Q",
             PriorTo = new DateTime(2023, 12, 31),
             OwnershipFilter = EdgarSearchOwnershipFilter.Include,
-            ResultsPerPage = EdgarSearchResultsPerPage.Entries80
+            PageSize = 80
         };
 
         var mockHtml = "<table id='tableFile2'></table>";
@@ -152,7 +152,7 @@ public class EdgarSearchServiceTests : IDisposable
 
         var result = await _service.SearchAsync(query);
 
-        result.NextPageUrl.Should().NotBeNullOrEmpty();
+        result.NextCursor.Should().NotBeNullOrEmpty();
     }
 
     [Fact(DisplayName = "NextPageAsync with null URL throws ArgumentException")]
@@ -161,7 +161,7 @@ public class EdgarSearchServiceTests : IDisposable
         var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _service.NextPageAsync(null!));
 
-        exception.ParamName.Should().Be("nextPageUrl");
+        exception.ParamName.Should().Be("cursor");
         exception.Message.Should().Contain("Next page URL is required");
     }
 
@@ -171,7 +171,7 @@ public class EdgarSearchServiceTests : IDisposable
         var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             _service.NextPageAsync(""));
 
-        exception.ParamName.Should().Be("nextPageUrl");
+        exception.ParamName.Should().Be("cursor");
     }
 
     [Fact(DisplayName = "NextPageAsync with valid URL returns results")]
