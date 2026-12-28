@@ -1,7 +1,7 @@
 # Moedim.Edgar.Mcp - MCP Server for SEC EDGAR Data
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v2.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
+[![NuGet](https://img.shields.io/badge/nuget-v2.1.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
 [![License](https://img.shields.io/badge/license-MIT-green)](../../LICENSE)
 
 A Model Context Protocol (MCP) server that provides AI assistants with access to SEC EDGAR filings and financial data. Built with the [ModelContextProtocol](https://www.nuget.org/packages/ModelContextProtocol) C# SDK and the [Moedim.Edgar](https://www.nuget.org/packages/Moedim.Edgar) library.
@@ -49,7 +49,7 @@ Create or update `.vscode/mcp.json` in your workspace:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "2.0.0",
+        "2.1.0",
         "--yes"
       ]
     }
@@ -70,7 +70,7 @@ Create or update `.mcp.json` in your solution directory:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "2.0.0",
+        "2.1.0",
         "--yes"
       ]
     }
@@ -145,11 +145,12 @@ dotnet nuget push bin/Release/*.nupkg \
 
 ## Available Tools
 
-The MCP server provides 15 tools organized into functional categories:
+The MCP server provides 16 tools organized into functional categories:
 
-### Company Information (4 tools)
+### Company Information (5 tools)
 - `get_company_facts` - Retrieve all financial facts for a company by CIK
-- `get_company_concept` - Get specific financial concept data (e.g., Revenues, Assets)
+- `get_company_concept` - Get specific financial concept data (e.g., Revenues, Assets); accepts `taxonomy` (default `us-gaap`) and `deduplicate` (default `false`)
+- `get_frame` - Get one fact per filer for a calendar period (SEC Frames API)
 - `get_cik_from_symbol` - Convert ticker symbol to CIK number
 - `list_common_concepts` - List common XBRL financial concepts
 

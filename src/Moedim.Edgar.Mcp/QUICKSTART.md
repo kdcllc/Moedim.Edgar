@@ -122,10 +122,11 @@ The `.vscode/mcp.json` file is already configured for local development:
 
 ## Available Tools Overview
 
-### Company Data (4 tools)
+### Company Data (5 tools)
 - `get_cik_from_symbol` - Convert ticker to CIK
 - `get_company_facts` - Get all financial facts
 - `get_company_concept` - Get specific concept history
+- `get_frame` - Compare companies on one concept for a period
 - `list_common_concepts` - Reference guide for concepts
 
 ### Filing Search (4 tools)
@@ -163,6 +164,7 @@ See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 1. Look up company: get_cik_from_symbol("AAPL")
 2. Get all facts: get_company_facts(cik)
 3. Analyze specific metrics: get_company_concept for key concepts
+4. Compare peers on one concept: get_frame(tag="Assets", year=2023, quarter=4, instant=true)
 ```
 
 ### 2. Event Monitoring

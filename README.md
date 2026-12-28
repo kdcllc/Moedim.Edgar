@@ -3,7 +3,7 @@
 C# .NET library for accessing the Security Exchange Commission's EDGAR database with modern async/await patterns and dependency injection support.
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v2.0.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
+[![NuGet](https://img.shields.io/badge/nuget-v2.1.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![Stand With Israel](https://raw.githubusercontent.com/kdcllc/Moedim.Mapper/main/img/IStandWithIsrael.png)
@@ -25,6 +25,7 @@ C# .NET library for accessing the Security Exchange Commission's EDGAR database 
 - **📄 Document Retrieval** - Download complete SEC filings as clean Markdown or HTML
 - **✂️ Intelligent Section Extraction** - Parse and extract specific sections from filings (Risk Factors, MD&A, etc.)
 - **🔍 Section Preview** - Browse filing sections before downloading full content
+- **📊 XBRL Frames and Taxonomies** - Compare companies with the SEC Frames API, query non-us-gaap taxonomies, and deduplicate fact data points
 - **💾 Built-in Caching** - Automatic caching to reduce API calls and improve performance
 - **🤖 MCP Server** - Model Context Protocol server for LLM integration (included in Moedim.Edgar.Mcp package)
 
@@ -89,12 +90,12 @@ For AI assistant integration via Model Context Protocol (MCP), install the compa
 
 ```bash
 # Install via dnx (recommended)
-dnx Moedim.Edgar.Mcp --version 2.0.0 --yes
+dnx Moedim.Edgar.Mcp --version 2.1.0 --yes
 ```
 
 The MCP server provides:
 
-- **15 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
+- **16 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
 - **6 guided prompts** for structured analysis workflows (company assessment, peer comparison, change tracking, and more)
 
 See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for full documentation.
@@ -232,6 +233,29 @@ var result = await filingDetailsService.GetFilingSectionsAsync(
 Console.WriteLine(result.MergedContent); // Clean markdown of selected sections
 ```
 
+## New in 2.1
+
+### Taxonomies, Frames and Deduplication
+
+```csharp
+using Moedim.Edgar.Models.Data;
+using Moedim.Edgar.Services;
+
+// Query a concept from a taxonomy other than us-gaap
+int ifrsFilerCik = /* CIK of a company that reports under IFRS */ 0;
+CompanyConceptQuery ifrs = await companyConceptService.QueryAsync(ifrsFilerCik, EdgarTaxonomy.IfrsFull, "Revenue");
+
+// One fact per filer for a period (SEC Frames API)
+FrameQuery frame = await framesService.GetFrameAsync(
+    EdgarTaxonomy.UsGaap, "AccountsPayableCurrent", "USD", FramePeriod.Instant(2019, 1));
+Console.WriteLine($"{frame.Pts} data points");
+
+// Collapse duplicate reports of the same period
+IReadOnlyList<FactDataPoint> unique = (ifrs.Result?.DataPoints ?? []).Deduplicate();
+```
+
+`Deduplicate()` groups by unit, start and end, and prefers a frame-bearing point, then the latest filing. The two-argument `QueryAsync(cik, tag)` still queries us-gaap, and now rejects tags that are not letters, digits and underscores starting with a letter. Adding a member to `ICompanyConceptService` breaks external implementers of that interface. See [CHANGELOG.md](CHANGELOG.md).
+
 ## New in 2.0
 
 The library targets `net10.0`. See [CHANGELOG.md](CHANGELOG.md) for breaking changes and migration notes.
@@ -342,7 +366,7 @@ Network errors and HTTP 408, 429 and 5xx responses are retried; HTTP 403 is not.
   - `Models/` - Data models and query types
   - `DependencyInjection/` - Dependency injection extensions
 - **Moedim.Edgar.Mcp** - Model Context Protocol server for AI assistant integration
-  - `Tools/` - MCP tool implementations (15 tools)
+  - `Tools/` - MCP tool implementations (16 tools)
   - `Prompts/` - Guided analysis workflows (6 prompts)
   - See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for details
 
@@ -353,6 +377,7 @@ Network errors and HTTP 408, 429 and 5xx responses are retried; HTTP 403 is not.
 - **ISecEdgarClient** - Low-level HTTP client for SEC EDGAR API
 - **ICompanyFactsService** - Service for retrieving all company facts
 - **ICompanyConceptService** - Service for querying specific financial concepts
+- **IFramesService** - Service for querying XBRL frames (one fact per filer for a period)
 - **ICompanyLookupService** - Service for looking up company CIK from ticker symbol
 - **IEdgarSearchService** - Service for searching company filings
 - **ISubmissionsService** - Service for reading the SEC submissions JSON
@@ -420,7 +445,11 @@ Built-in caching reduces API calls and improves performance:
 - **CompanyFactsQuery** - Container for all company facts
 - **CompanyConceptQuery** - Container for specific concept data
 - **Fact** - Individual fact with label, value, and metadata
-- **FactDataPoint** - Time-series data point for a fact
+- **FactDataPoint** - Time-series data point for a fact (carries Unit, AccessionNumber and Frame)
+- **FactDataPointExtensions** - `Deduplicate()` for fact data points
+- **FrameQuery** / **FrameDataPoint** - Result of a frames query and its per-filer data points
+- **FramePeriod** - Annual, quarter or instant period for a frames query
+- **EdgarTaxonomy** - Taxonomy name constants (UsGaap, IfrsFull, Dei, Srt)
 - **FiscalPeriod** - Enumeration of fiscal periods (Q1, Q2, Q3, Q4, FY)
 
 ## Contributing
