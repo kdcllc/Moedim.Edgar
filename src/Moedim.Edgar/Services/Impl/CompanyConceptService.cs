@@ -44,4 +44,7 @@ public class CompanyConceptService(
         JObject jo = JObject.Parse(content);
         return CompanyConceptQuery.Parse(jo);
     }
+
+    /// <inheritdoc/>
+    public Task<CompanyConceptQuery> QueryAsync(int cik, string taxonomy, string tag, CancellationToken cancellationToken = default) => throw new NotImplementedException("Implemented in 2.1 task 02");
 }

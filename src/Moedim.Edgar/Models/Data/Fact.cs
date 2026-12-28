@@ -56,7 +56,9 @@ public class Fact
                     JArray unittype = (JArray)prop_unittypes.Value;
                     foreach (JObject factdata in unittype)
                     {
-                        dataPoints.Add(FactDataPoint.Parse(factdata));
+                        var dataPoint = FactDataPoint.Parse(factdata);
+                        dataPoint.Unit = prop_unittypes.Name;
+                        dataPoints.Add(dataPoint);
                     }
                 }
             }

@@ -15,4 +15,14 @@ public interface ICompanyConceptService
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>A CompanyConceptQuery containing the results</returns>
     Task<CompanyConceptQuery> QueryAsync(int cik, string tag, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Queries a specific concept for a company in the given XBRL taxonomy
+    /// </summary>
+    /// <param name="cik">The Central Index Key of the company</param>
+    /// <param name="taxonomy">The XBRL taxonomy, see <see cref="EdgarTaxonomy"/></param>
+    /// <param name="tag">The XBRL tag to query</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>A CompanyConceptQuery containing the results</returns>
+    Task<CompanyConceptQuery> QueryAsync(int cik, string taxonomy, string tag, CancellationToken cancellationToken = default);
 }
