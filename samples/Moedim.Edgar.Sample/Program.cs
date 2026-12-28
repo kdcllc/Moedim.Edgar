@@ -11,7 +11,6 @@ var host = Host.CreateDefaultBuilder(args)
             options.AppName = "Moedim.Edgar.CLI";
             options.AppVersion = "1.0.0";
             options.Email = "cli@example.com";
-            options.RequestDelay = TimeSpan.FromMilliseconds(100);
             options.MaxRetryCount = 3;
         });
     })

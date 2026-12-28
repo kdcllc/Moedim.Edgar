@@ -16,8 +16,9 @@ public class SecEdgarOptions
     public string BaseApiUrl { get; set; } = "https://data.sec.gov/api/xbrl";
 
     /// <summary>
-    /// Delay between requests (default: 250ms as per SEC guidelines)
+    /// Obsolete and ignored; request pacing is controlled by <see cref="MaxRequestsPerSecond"/>.
     /// </summary>
+    [Obsolete("RequestDelay never paced requests; use MaxRequestsPerSecond. Will be removed in 3.0.")]
     public TimeSpan RequestDelay { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>

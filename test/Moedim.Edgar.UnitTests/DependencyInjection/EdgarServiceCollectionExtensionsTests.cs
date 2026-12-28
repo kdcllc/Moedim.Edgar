@@ -1,5 +1,7 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Options;
 using Moedim.Edgar.Services;
@@ -79,7 +81,7 @@ public class EdgarServiceCollectionExtensionsTests
         options.AppVersion.Should().Be("1.0.0");
         options.Email.Should().Be("test@example.com");
         options.MaxRetryCount.Should().Be(5);
-        options.UserAgent.Should().Be("TestApp/1.0.0 (test@example.com)");
+        options.UserAgent.Should().Be("TestApp/1.0.0 test@example.com");
     }
 
     [Fact(DisplayName = "AddSecEdgar sets default UserAgent from configuration")]
@@ -100,7 +102,7 @@ public class EdgarServiceCollectionExtensionsTests
         var serviceProvider = services.BuildServiceProvider();
         var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SecEdgarOptions>>().Value;
 
-        options.UserAgent.Should().Be("MyApp/2.0.0 (developer@example.com)");
+        options.UserAgent.Should().Be("MyApp/2.0.0 developer@example.com");
     }
 
     [Fact(DisplayName = "AddSecEdgar validates AppName is required")]
@@ -401,12 +403,126 @@ public class EdgarServiceCollectionExtensionsTests
             options.AppName = "TestApp";
             options.AppVersion = "1.0.0";
             options.Email = "test@example.com";
-            options.UserAgent = "CustomAgent/1.0";
+            options.UserAgent = "CustomAgent/1.0 admin@example.com";
         });
 
         var serviceProvider = services.BuildServiceProvider();
         var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<SecEdgarOptions>>().Value;
 
-        options.UserAgent.Should().Be("CustomAgent/1.0");
+        options.UserAgent.Should().Be("CustomAgent/1.0 admin@example.com");
+    }
+
+    private static ServiceProvider BuildProvider(
+        Action<SecEdgarOptions>? configure = null,
+        Dictionary<string, string?>? settings = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build());
+        services.AddLogging();
+        services.AddSecEdgar(options =>
+        {
+            options.AppName = "TestApp";
+            options.AppVersion = "1.0.0";
+            options.Email = "test@example.com";
+            configure?.Invoke(options);
+        });
+        return services.BuildServiceProvider();
+    }
+
+    private static void AssertInvalid(Action<SecEdgarOptions> configure, string expectedMessage)
+    {
+        using var provider = BuildProvider(configure);
+
+        var exception = Assert.Throws<OptionsValidationException>(() =>
+            provider.GetRequiredService<IOptions<SecEdgarOptions>>().Value);
+
+        exception.Failures.Should().Contain(f => f.Contains(expectedMessage));
+    }
+
+    [Theory(DisplayName = "AddSecEdgar rejects MaxRequestsPerSecond outside 1-10")]
+    [InlineData(0)]
+    [InlineData(11)]
+    public void AddSecEdgar_MaxRequestsPerSecondOutOfRange_FailsValidation(int value)
+    {
+        AssertInvalid(
+            o => o.MaxRequestsPerSecond = value,
+            "MaxRequestsPerSecond must be between 1 and 10 (SEC fair-access limit is 10 requests/second).");
+    }
+
+    [Fact(DisplayName = "AddSecEdgar rejects a non-positive AccessDeniedCooldown")]
+    public void AddSecEdgar_ZeroAccessDeniedCooldown_FailsValidation()
+    {
+        AssertInvalid(o => o.AccessDeniedCooldown = TimeSpan.Zero, "AccessDeniedCooldown must be greater than zero");
+    }
+
+    [Theory(DisplayName = "AddSecEdgar rejects an undeclared UserAgent")]
+    [InlineData("CustomAgent/1.0")]
+    [InlineData("CustomAgent/1.0 admin@example.com http://example.com")]
+    [InlineData("CustomAgent/1.0 admin@example.com HTTPS://example.com")]
+    public void AddSecEdgar_UndeclaredUserAgent_FailsValidation(string userAgent)
+    {
+        AssertInvalid(
+            o => o.UserAgent = userAgent,
+            "UserAgent must contain a contact email and must not contain a URL (SEC fair-access policy).");
+    }
+
+    [Fact(DisplayName = "AddSecEdgar rejects a default UserAgent containing a URL")]
+    public void AddSecEdgar_UrlInAppName_FailsValidation()
+    {
+        AssertInvalid(o => o.AppName = "https://example.com", "must not contain a URL");
+    }
+
+    [Fact(DisplayName = "AddSecEdgar rejects an Email without @")]
+    public void AddSecEdgar_EmailWithoutAt_FailsValidation()
+    {
+        AssertInvalid(o => o.Email = "not-an-email", "Email is required");
+    }
+
+    [Fact(DisplayName = "AddSecEdgar sends the declared UserAgent header")]
+    public void AddSecEdgar_HttpClient_SendsDeclaredUserAgent()
+    {
+        using var provider = BuildProvider();
+
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ISecEdgarClient));
+
+        client.DefaultRequestHeaders.NonValidated["User-Agent"].ToString()
+            .Should().Be("TestApp/1.0.0 test@example.com");
+    }
+
+    [Fact(DisplayName = "AddSecEdgar enables gzip and deflate on the primary handler")]
+    public void AddSecEdgar_PrimaryHandler_DecompressesResponses()
+    {
+        using var provider = BuildProvider();
+
+        var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(ISecEdgarClient));
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+
+        handler.Should().BeOfType<SocketsHttpHandler>()
+            .Which.AutomaticDecompression.Should().Be(DecompressionMethods.GZip | DecompressionMethods.Deflate);
+    }
+
+    [Fact(DisplayName = "AddSecEdgar registers the limiter and gate as singletons")]
+    public void AddSecEdgar_PacingServices_AreSingletons()
+    {
+        using var provider = BuildProvider();
+
+        provider.GetRequiredService<SecEdgarRateLimiter>()
+            .Should().BeSameAs(provider.GetRequiredService<SecEdgarRateLimiter>());
+        provider.GetRequiredService<SecEdgarAccessGate>()
+            .Should().BeSameAs(provider.GetRequiredService<SecEdgarAccessGate>());
+        provider.GetRequiredService<TimeProvider>().Should().BeSameAs(TimeProvider.System);
+    }
+
+    [Fact(DisplayName = "AddSecEdgar still binds the obsolete delay setting")]
+    public void AddSecEdgar_ObsoleteDelayInConfiguration_IsBound()
+    {
+        using var provider = BuildProvider(settings: new() { ["SecEdgar:RequestDelay"] = "00:00:03" });
+
+        var options = provider.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
+
+        typeof(SecEdgarOptions).GetProperty("RequestDelay")!.GetValue(options).Should().Be(TimeSpan.FromSeconds(3));
     }
 }

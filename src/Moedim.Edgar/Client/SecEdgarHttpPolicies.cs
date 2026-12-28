@@ -1,23 +1,25 @@
 using System.Net;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Moedim.Edgar.Options;
 using Polly;
-using Polly.Extensions.Http;
 
 namespace Moedim.Edgar.Client;
 
 /// <summary>
-/// Factory for SEC EDGAR HTTP resilience policies.
+/// Configures SEC EDGAR HTTP resilience strategies.
 /// </summary>
 internal static class SecEdgarHttpPolicies
 {
     /// <summary>
-    /// Creates a retry policy tailored for SEC EDGAR throttling guidance.
+    /// Adds the SEC EDGAR retry strategy to the pipeline, unless retries are disabled.
     /// </summary>
-    internal static IAsyncPolicy<HttpResponseMessage> CreateRetryPolicy(
+    internal static void ConfigureRetry(
+        ResiliencePipelineBuilder<HttpResponseMessage> builder,
         SecEdgarOptions options,
         ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -25,34 +27,50 @@ internal static class SecEdgarHttpPolicies
         var retryCount = Math.Max(0, effectiveRetryLimit - 1);
         if (retryCount == 0)
         {
-            return Policy.NoOpAsync<HttpResponseMessage>();
+            return;
         }
 
-        return HttpPolicyExtensions
-            .HandleTransientHttpError()
-            .OrResult(result => result.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            .WaitAndRetryAsync(
-                retryCount,
-                (attempt, outcome, context) => ResolveDelay(attempt, outcome, options),
-                (outcome, timespan, attempt, context) =>
-                {
-                    var statusCode = outcome.Result?.StatusCode;
-                    logger.LogWarning(
-                        "Retrying SEC request after status code {StatusCode}. Attempt {Attempt} of {MaxAttempts} waiting {Delay}.",
-                        statusCode,
-                        attempt + 1,
-                        effectiveRetryLimit,
-                        timespan);
-                    return Task.CompletedTask;
-                });
+        builder.AddRetry(new HttpRetryStrategyOptions
+        {
+            MaxRetryAttempts = retryCount,
+            ShouldHandle = args => ValueTask.FromResult(IsRetryable(args.Outcome)),
+            DelayGenerator = args => ValueTask.FromResult<TimeSpan?>(
+                ResolveDelay(args.AttemptNumber + 1, args.Outcome.Result, options)),
+            OnRetry = args =>
+            {
+                logger.LogWarning(
+                    args.Outcome.Exception,
+                    "Retrying SEC request after status code {StatusCode}. Attempt {Attempt} of {MaxAttempts} waiting {Delay}.",
+                    args.Outcome.Result?.StatusCode,
+                    args.AttemptNumber + 2,
+                    effectiveRetryLimit,
+                    args.RetryDelay);
+                return default;
+            }
+        });
     }
 
     /// <summary>
-    /// Determines the delay between retry attempts for a given outcome.
+    /// Whether an outcome is transient. 403 and other 4xx responses are never retried.
+    /// </summary>
+    internal static bool IsRetryable(Outcome<HttpResponseMessage> outcome)
+    {
+        if (outcome.Exception is HttpRequestException)
+        {
+            return true;
+        }
+
+        return outcome.Result is { StatusCode: var status }
+            && (status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+                || (int)status is >= 500 and <= 599);
+    }
+
+    /// <summary>
+    /// Determines the delay between retry attempts.
     /// </summary>
     internal static TimeSpan ResolveDelay(
         int attempt,
-        DelegateResult<HttpResponseMessage> outcome,
+        HttpResponseMessage? response,
         SecEdgarOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -61,7 +79,7 @@ internal static class SecEdgarHttpPolicies
             attempt = 1;
         }
 
-        if (outcome.Result is { Headers.RetryAfter: { } retryAfter })
+        if (response is { Headers.RetryAfter: { } retryAfter })
         {
             if (retryAfter.Delta is { } delta && delta > TimeSpan.Zero)
             {
@@ -78,9 +96,7 @@ internal static class SecEdgarHttpPolicies
             }
         }
 
-        var requestDelay = options.RequestDelay > TimeSpan.Zero ? options.RequestDelay : TimeSpan.Zero;
-        var baseDelay = options.RetryDelay
-                         ?? (requestDelay > TimeSpan.Zero ? requestDelay : options.TimeoutDelay);
+        var baseDelay = options.RetryDelay ?? options.TimeoutDelay;
         if (baseDelay <= TimeSpan.Zero)
         {
             baseDelay = TimeSpan.FromMilliseconds(1);

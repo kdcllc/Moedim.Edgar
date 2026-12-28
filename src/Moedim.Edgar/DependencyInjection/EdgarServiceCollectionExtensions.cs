@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -7,7 +8,7 @@ using Moedim.Edgar.Client.Impl;
 using Moedim.Edgar.Options;
 using Moedim.Edgar.Services;
 using Moedim.Edgar.Services.Impl;
-
+using Polly;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -39,13 +40,16 @@ public static class EdgarServiceCollectionExtensions
                 })
                 .Validate(o => !string.IsNullOrWhiteSpace(o.AppName), "AppName is required for SEC user agent identification.")
                 .Validate(o => !string.IsNullOrWhiteSpace(o.AppVersion), "AppVersion is required for SEC user agent identification.")
-                .Validate(o => !string.IsNullOrWhiteSpace(o.Email), "Email is required for SEC user agent identification.")
+                .Validate(o => !string.IsNullOrWhiteSpace(o.Email) && o.Email.Contains('@'), "Email is required for SEC user agent identification and must contain '@'.")
                 .Validate(o => !o.RetryCountOverride.HasValue || o.RetryCountOverride.Value >= 0, "RetryCountOverride cannot be negative.")
                 .Validate(o => o.RetryBackoffMultiplier > 0, "RetryBackoffMultiplier must be greater than zero.")
                 .Validate(o => !o.RetryDelay.HasValue || o.RetryDelay.Value > TimeSpan.Zero, "RetryDelay must be greater than zero when specified.")
+                .Validate(o => o.MaxRequestsPerSecond is >= 1 and <= 10, "MaxRequestsPerSecond must be between 1 and 10 (SEC fair-access limit is 10 requests/second).")
+                .Validate(o => o.AccessDeniedCooldown > TimeSpan.Zero, "AccessDeniedCooldown must be greater than zero.")
+                .Validate(o => IsDeclaredUserAgent(o.UserAgent), "UserAgent must contain a contact email and must not contain a URL (SEC fair-access policy).")
                 .PostConfigure(options =>
                 {
-                    options.UserAgent ??= $"{options.AppName}/{options.AppVersion} ({options.Email})";
+                    options.UserAgent ??= $"{options.AppName}/{options.AppVersion} {options.Email}";
                 })
                 .ValidateOnStart();
 
@@ -63,21 +67,56 @@ public static class EdgarServiceCollectionExtensions
         services.TryAddTransient<IEdgarSearchService, EdgarSearchService>();
         services.TryAddTransient<IFilingDetailsService, FilingDetailsService>();
 
+        // Request pacing and 403 cooldown state is shared by every client instance
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<SecEdgarAccessGate>();
+        services.TryAddSingleton<SecEdgarRateLimiter>();
+
+        // A second AddSecEdgar call must not stack another retry and rate-limit handler
+        if (services.Any(d => d.ServiceType == typeof(HttpPipelineMarker)))
+        {
+            return services;
+        }
+
+        services.AddSingleton<HttpPipelineMarker>();
+
         // Configure named HttpClient for SEC Edgar
-        services.AddHttpClient<ISecEdgarClient, SecEdgarClient>((sp, client) =>
+        var httpClientBuilder = services.AddHttpClient<ISecEdgarClient, SecEdgarClient>((sp, client) =>
         {
             var options = sp.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
-            client.DefaultRequestHeaders.Add("User-Agent", options.UserAgent);
+
+            // The SEC format "App/1.0 email" is not a valid RFC product list, so skip header validation
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", options.UserAgent);
             client.DefaultRequestHeaders.Add("Accept", "*/*");
             client.Timeout = TimeSpan.FromSeconds(30);
         })
-        .AddPolicyHandler((sp, _) =>
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
-            var options = sp.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
-            var logger = sp.GetRequiredService<ILogger<SecEdgarClient>>();
-            return SecEdgarHttpPolicies.CreateRetryPolicy(options, logger);
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         });
+
+        // Registration order is outer to inner: the rate limiter must run on every retry attempt
+        httpClientBuilder.AddResilienceHandler("sec-edgar", (builder, context) =>
+        {
+            var options = context.ServiceProvider.GetRequiredService<IOptions<SecEdgarOptions>>().Value;
+            var logger = context.ServiceProvider.GetRequiredService<ILogger<SecEdgarClient>>();
+            SecEdgarHttpPolicies.ConfigureRetry(builder, options, logger);
+        });
+
+        httpClientBuilder.AddHttpMessageHandler(sp => new SecEdgarRateLimitingHandler(
+            sp.GetRequiredService<SecEdgarAccessGate>(),
+            sp.GetRequiredService<SecEdgarRateLimiter>()));
 
         return services;
     }
+
+    private static bool IsDeclaredUserAgent(string? userAgent)
+    {
+        return userAgent is not null
+            && userAgent.Contains('@')
+            && !userAgent.Contains("http://", StringComparison.OrdinalIgnoreCase)
+            && !userAgent.Contains("https://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class HttpPipelineMarker;
 }

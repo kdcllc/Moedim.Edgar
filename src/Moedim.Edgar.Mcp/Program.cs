@@ -17,10 +17,9 @@ builder.Services.AddSecEdgar(options =>
     options.AppVersion = Environment.GetEnvironmentVariable("EDGAR_APP_VERSION") ?? "1.0.0";
     options.Email = Environment.GetEnvironmentVariable("EDGAR_EMAIL") ?? "user@example.com";
 
-    // Optional: Configure retry and delay settings
-    options.RequestDelay = TimeSpan.FromMilliseconds(
-        int.TryParse(Environment.GetEnvironmentVariable("EDGAR_REQUEST_DELAY_MS"), out var delay)
-            ? delay : 100);
+    // Optional: Configure request rate and retry settings
+    options.MaxRequestsPerSecond = int.TryParse(Environment.GetEnvironmentVariable("EDGAR_MAX_REQUESTS_PER_SECOND"), out var requestsPerSecond)
+        ? requestsPerSecond : 8;
 
     options.MaxRetryCount = int.TryParse(Environment.GetEnvironmentVariable("EDGAR_MAX_RETRY_COUNT"), out var retryCount)
         ? retryCount : 3;
