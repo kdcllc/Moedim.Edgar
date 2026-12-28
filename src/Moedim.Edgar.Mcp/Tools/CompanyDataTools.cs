@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
+using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 
 namespace Moedim.Edgar.Mcp.Tools;
@@ -29,7 +30,7 @@ internal class CompanyDataTools
         _logger = logger;
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get CIK from Symbol", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Looks up a company's CIK (Central Index Key) from its trading symbol. The CIK is required for most other EDGAR operations.")]
     public async Task<string> GetCikFromSymbol(
         [Description("The stock trading symbol (e.g., 'AAPL', 'MSFT', 'TSLA')")] string symbol,
@@ -41,6 +42,11 @@ internal class CompanyDataTools
             var cik = await _companyLookupService.GetCikFromSymbolAsync(symbol, cancellationToken);
             return $"CIK for {symbol}: {cik}";
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error looking up CIK for symbol: {Symbol}", symbol);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error looking up CIK for symbol: {Symbol}", symbol);
@@ -48,7 +54,7 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Company Facts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Retrieves all financial facts for a company from SEC EDGAR. Returns comprehensive financial data including US-GAAP concepts, custom company facts, and historical data points.")]
     public async Task<string> GetCompanyFacts(
         [Description("The Central Index Key (CIK) of the company. Can be obtained using GetCikFromSymbol.")] int cik,
@@ -75,6 +81,11 @@ internal class CompanyDataTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error querying company facts for CIK: {CIK}", cik);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error querying company facts for CIK: {CIK}", cik);
@@ -82,7 +93,7 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Company Concept", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Retrieves a specific financial concept (like Revenues, Assets, NetIncome) for a company. Returns historical data points for the requested XBRL tag.")]
     public async Task<string> GetCompanyConcept(
         [Description("The Central Index Key (CIK) of the company")] int cik,
@@ -116,6 +127,11 @@ internal class CompanyDataTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error querying concept {Tag} for CIK: {CIK}", tag, cik);
@@ -123,7 +139,7 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "List Common XBRL Concepts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Lists common XBRL financial concepts that can be queried. Useful for discovering available financial metrics.")]
     public string ListCommonConcepts()
     {
@@ -161,5 +177,23 @@ internal class CompanyDataTools
         };
 
         return JsonSerializer.Serialize(concepts, new JsonSerializerOptions { WriteIndented = true });
+    }
+}
+
+/// <summary>
+/// Actionable tool output for SEC access denials, shared by all tool classes.
+/// </summary>
+internal static class AccessDeniedText
+{
+    public static string For(SecEdgarAccessDeniedException ex)
+    {
+        if (ex.IsUndeclaredAutomatedTool)
+        {
+            return "Error: SEC denied access to an undeclared automated tool; set EDGAR_APP_NAME / EDGAR_EMAIL.";
+        }
+
+        return ex.BlockedUntil is { } blockedUntil
+            ? FormattableString.Invariant($"Error: SEC rate-limited this client until {blockedUntil:u}")
+            : "Error: SEC rate-limited this client. Retry later.";
     }
 }

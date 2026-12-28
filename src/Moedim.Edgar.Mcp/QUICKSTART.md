@@ -151,7 +151,7 @@ See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 - `EDGAR_EMAIL` - Your email address (SEC requirement)
 
 ### Optional
-- `EDGAR_REQUEST_DELAY_MS` - Delay between requests (default: 100ms)
+- `EDGAR_MAX_REQUESTS_PER_SECOND` - Maximum SEC requests per second (default: 8, range: 1–10)
 - `EDGAR_MAX_RETRY_COUNT` - Maximum retry attempts (default: 3)
 
 ## Common Use Cases
@@ -192,7 +192,7 @@ See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 ### Rate Limiting
 - SEC enforces rate limits (10 requests per second)
 - The server includes automatic retry with backoff
-- Adjust `EDGAR_REQUEST_DELAY_MS` if needed
+- Adjust `EDGAR_MAX_REQUESTS_PER_SECOND` if needed (default: 8, range: 1–10)
 
 ## Support & Resources
 

@@ -1,13 +1,14 @@
 # Moedim.Edgar.Mcp Tools & Prompts Documentation
 
-This MCP server exposes 17 comprehensive tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
+This MCP server exposes 15 tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
 
 ## Table of Contents
 
-- [Tools (17 total)](#tools)
+- [Tools (15 total)](#tools)
   - [Company Data Tools (4)](#-company-data-tools-4-tools)
   - [Filing Search Tools (4)](#-filing-search-tools-4-tools)
-  - [Filing Details Tools (9)](#-filing-details-tools-9-tools)
+  - [Filing Details Tools (7)](#-filing-details-tools-7-tools)
+- [Tool annotations](#tool-annotations)
 - [Prompts (6 total)](#prompts)
   - [Analysis Workflows](#analysis-workflows)
 - [Configuration](#-configuration)
@@ -48,7 +49,7 @@ Get all financial facts for a company by CIK.
 
 **Parameters:**
 
-- `cik` (string, required): Company CIK number
+- `cik` (integer, required): Company CIK number
 
 **Returns:** Complete company facts data including all financial metrics across all reporting periods
 
@@ -56,7 +57,7 @@ Get all financial facts for a company by CIK.
 
 ```json
 {
-  "cik": "0000320193"
+  "cik": 320193
 }
 ```
 
@@ -68,8 +69,7 @@ Get historical data for a specific financial concept (e.g., revenue, assets).
 
 **Parameters:**
 
-- `cik` (string, required): Company CIK number
-- `taxonomy` (string, required): Taxonomy (usually "us-gaap", "ifrs-full", or "dei")
+- `cik` (integer, required): Company CIK number
 - `tag` (string, required): Concept tag (e.g., "Revenues", "Assets", "NetIncomeLoss")
 
 **Returns:** Historical data for the specified concept including values across different reporting periods and forms
@@ -78,8 +78,7 @@ Get historical data for a specific financial concept (e.g., revenue, assets).
 
 ```json
 {
-  "cik": "0000320193",
-  "taxonomy": "us-gaap",
+  "cik": 320193,
   "tag": "Revenues"
 }
 ```
@@ -109,28 +108,35 @@ Tools for searching and discovering SEC filings.
 
 ### 5. `search_company_filings`
 
-Search for company filings with flexible filtering options.
+Search for a company's filings with flexible filtering options.
 
 **Parameters:**
 
-- `symbol` (string, optional): Stock ticker symbol
-- `cik` (string, optional): Company CIK number
-- `filingType` (string, optional): Filing form type (e.g., "10-K", "10-Q", "8-K")
-- `startDate` (string, optional): Start date for date range (YYYY-MM-DD)
-- `endDate` (string, optional): End date for date range (YYYY-MM-DD)
+- `symbol` (string, required): Stock ticker symbol or CIK number
+- `formType` (string, optional): Filing form type (e.g., "10-K", "10-Q", "8-K")
+- `maxResults` (integer, optional): Page size (default: 10, clamped to 1–100)
+- `filedAfter` (string, optional): Only filings filed after this date (yyyy-MM-dd; default: no bound)
+- `priorTo` (string, optional): Only filings filed prior to this date (yyyy-MM-dd; default: no bound)
+- `ownership` (string, optional): Ownership filings (forms 3/4/5): `include`, `exclude` (default) or `only`
 
-**Note:** Either `symbol` or `cik` must be provided
+**Returns:**
 
-**Returns:** Search results with filing details and pagination support
+- `TotalResults`: number of filings in this page
+- `HasMore`: whether another page is available
+- `NextCursor`: opaque token for `get_next_filings_page` (null on the last page)
+- `Filings`: each with `FormType`, `FilingDate`, `Description`, `AccessionNumber`, `DocumentsUrl`, `PrimaryDocumentUrl`, `InteractiveDataUrl`, `Items` and `IsXbrl`
+
+An invalid date or `ownership` value returns an `Error: ...` text.
 
 **Example:**
 
 ```json
 {
   "symbol": "AAPL",
-  "filingType": "10-K",
-  "startDate": "2023-01-01",
-  "endDate": "2023-12-31"
+  "formType": "10-K",
+  "filedAfter": "2023-01-01",
+  "priorTo": "2023-12-31",
+  "ownership": "exclude"
 }
 ```
 
@@ -138,24 +144,19 @@ Search for company filings with flexible filtering options.
 
 ### 6. `get_latest_filings`
 
-Get the most recent filings for a company.
+Get the most recent filings across all companies.
 
 **Parameters:**
 
-- `symbol` (string, optional): Stock ticker symbol
-- `cik` (string, optional): Company CIK number
-- `count` (integer, optional): Number of filings to retrieve (default: 20, max: 100)
+- `formType` (string, optional): Filing form type (e.g., "10-K", "10-Q", "8-K")
 
-**Note:** Either `symbol` or `cik` must be provided
-
-**Returns:** List of latest filings with details
+**Returns:** `ResultCount` and `Filings`, each with `CompanyName`, `CIK`, `FormType`, `FilingDate`, `Description` and `DocumentsUrl`
 
 **Example:**
 
 ```json
 {
-  "symbol": "MSFT",
-  "count": 10
+  "formType": "8-K"
 }
 ```
 
@@ -167,15 +168,15 @@ Get the next page of search results from a previous search.
 
 **Parameters:**
 
-- `cursor` (string, required): URL from a previous search result's `NextCursor` field
+- `cursor` (string, required): Opaque token taken from the `NextCursor` field of a previous result. Pass it unchanged; do not build or edit it.
 
-**Returns:** Next page of search results
+**Returns:** Next page of results, in the same shape as `search_company_filings`. An invalid cursor returns an `Error: Invalid search cursor...` text.
 
 **Example:**
 
 ```json
 {
-  "cursor": "https://efts.sec.gov/LATEST/search-index?page=2&..."
+  "cursor": "<NextCursor value from the previous response>"
 }
 ```
 
@@ -199,7 +200,7 @@ List commonly used SEC form types with descriptions.
 
 ---
 
-## 📄 Filing Details Tools (9 tools)
+## 📄 Filing Details Tools (7 tools)
 
 Tools for accessing detailed filing information, documents, and intelligent section extraction.
 
@@ -209,7 +210,7 @@ Get comprehensive details about a specific filing.
 
 **Parameters:**
 
-- `accessionNumber` (string, required): Filing accession number (format: 0000000000-00-000000)
+- `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
 **Returns:** Complete filing details including documents, data files, and metadata
 
@@ -217,7 +218,7 @@ Get comprehensive details about a specific filing.
 
 ```json
 {
-  "accessionNumber": "0000320193-23-000077"
+  "documentsUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019323000077/0000320193-23-000077-index.htm"
 }
 ```
 
@@ -225,11 +226,11 @@ Get comprehensive details about a specific filing.
 
 ### 10. `get_cik_from_filing`
 
-Extract the company CIK from a filing accession number.
+Extract the company CIK from a filing documents URL.
 
 **Parameters:**
 
-- `accessionNumber` (string, required): Filing accession number
+- `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
 **Returns:** Company CIK number
 
@@ -237,7 +238,7 @@ Extract the company CIK from a filing accession number.
 
 ```json
 {
-  "accessionNumber": "0000320193-23-000077"
+  "documentsUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019323000077/0000320193-23-000077-index.htm"
 }
 ```
 
@@ -249,7 +250,7 @@ Get all document format files (HTML, XBRL, etc.) from a filing.
 
 **Parameters:**
 
-- `accessionNumber` (string, required): Filing accession number
+- `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
 **Returns:** List of document files with URLs, sizes, and descriptions
 
@@ -264,7 +265,7 @@ Get all document format files (HTML, XBRL, etc.) from a filing.
 
 ```json
 {
-  "accessionNumber": "0000320193-23-000077"
+  "documentsUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019323000077/0000320193-23-000077-index.htm"
 }
 ```
 
@@ -276,7 +277,7 @@ Get structured data files (XML, JSON, XBRL) from a filing.
 
 **Parameters:**
 
-- `accessionNumber` (string, required): Filing accession number
+- `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
 **Returns:** List of data files for programmatic access
 
@@ -291,13 +292,13 @@ Get structured data files (XML, JSON, XBRL) from a filing.
 
 ```json
 {
-  "accessionNumber": "0000320193-23-000077"
+  "documentsUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019323000077/0000320193-23-000077-index.htm"
 }
 ```
 
 ---
 
-### 14. `get_filing_document`
+### 13. `get_filing_document`
 
 Download the complete content of a SEC filing document in markdown or HTML format.
 
@@ -323,7 +324,7 @@ Download the complete content of a SEC filing document in markdown or HTML forma
 
 ---
 
-### 15. `preview_filing_sections`
+### 14. `preview_filing_sections`
 
 Preview all available sections in a SEC filing WITHOUT retrieving full content. Returns section IDs, titles, and brief snippets.
 
@@ -373,7 +374,7 @@ Preview all available sections in a SEC filing WITHOUT retrieving full content. 
 
 ---
 
-### 16. `get_filing_sections`
+### 15. `get_filing_sections`
 
 Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdown format by default.
 
@@ -409,23 +410,11 @@ Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdow
 
 ---
 
-### 17. `get_primary_document_url`
+## Tool annotations
 
-Get the URL for the primary document (main filing content).
+Every tool declares a `title` and the MCP behavior hints `readOnlyHint: true`, `destructiveHint: false` and `idempotentHint: true`. `openWorldHint` is `true` for tools that call SEC EDGAR and `false` for `list_common_concepts` and `list_common_form_types`, which return static data.
 
-**Parameters:**
-
-- `accessionNumber` (string, required): Filing accession number
-
-**Returns:** URL to the primary document
-
-**Example:**
-
-```json
-{
-  "accessionNumber": "0000320193-23-000077"
-}
-```
+When SEC denies access, tools return an error text: either to set `EDGAR_APP_NAME` / `EDGAR_EMAIL` (undeclared automated tool), or the time until which the client is rate-limited.
 
 ---
 
@@ -440,7 +429,7 @@ EDGAR_APP_VERSION="1.0.0"
 EDGAR_EMAIL="your.email@example.com"
 
 # Optional
-EDGAR_REQUEST_DELAY_MS=100       # Delay between requests
+EDGAR_MAX_REQUESTS_PER_SECOND=8   # Max SEC requests per second (default: 8, range: 1-10)
 EDGAR_MAX_RETRY_COUNT=3           # Max retry attempts
 ```
 
@@ -450,23 +439,23 @@ EDGAR_MAX_RETRY_COUNT=3           # Max retry attempts
 
 ```
 1. get_cik_from_symbol(symbol: "AAPL")
-2. get_company_facts(cik: "0000320193")
-3. get_company_concept(cik: "0000320193", taxonomy: "us-gaap", tag: "Revenues")
+2. get_company_facts(cik: 320193)
+3. get_company_concept(cik: 320193, tag: "Revenues")
 ```
 
 ### Example 2: Find Recent Quarterly Reports
 
 ```
-1. search_company_filings(symbol: "MSFT", filingType: "10-Q")
-2. get_filing_details(accessionNumber: "...")
-3. get_data_files(accessionNumber: "...")
+1. search_company_filings(symbol: "MSFT", formType: "10-Q")
+2. get_filing_details(documentsUrl: "...")
+3. get_data_files(documentsUrl: "...")
 ```
 
 ### Example 3: Track Latest Company Activity
 
 ```
-1. get_latest_filings(symbol: "TSLA", count: 20)
-2. Filter for 8-K forms to see current events
+1. search_company_filings(symbol: "TSLA", formType: "8-K", maxResults: 20)
+2. Page with get_next_filings_page(cursor: NextCursor) if HasMore
 3. get_filing_details for interesting filings
 ```
 

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
+using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 
 namespace Moedim.Edgar.Mcp.Tools;
@@ -23,7 +24,7 @@ internal class FilingDetailsTools
         _logger = logger;
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Filing Details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Retrieves detailed information about a specific SEC filing including metadata and available documents.")]
     public async Task<string> GetFilingDetails(
         [Description("The documents URL for the filing (obtained from search results)")] string documentsUrl,
@@ -66,6 +67,11 @@ internal class FilingDetailsTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error fetching filing details from: {Url}", documentsUrl);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching filing details from: {Url}", documentsUrl);
@@ -73,7 +79,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get CIK from Filing", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Retrieves the CIK (Central Index Key) from a filing documents URL.")]
     public async Task<string> GetCikFromFiling(
         [Description("The documents URL for the filing")] string documentsUrl,
@@ -87,6 +93,11 @@ internal class FilingDetailsTools
 
             return $"CIK: {cik}";
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error extracting CIK from: {Url}", documentsUrl);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error extracting CIK from: {Url}", documentsUrl);
@@ -94,7 +105,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Document Format Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Lists all document format files (HTML, PDF, etc.) available in a filing.")]
     public async Task<string> GetDocumentFormatFiles(
         [Description("The documents URL for the filing")] string documentsUrl,
@@ -122,6 +133,11 @@ internal class FilingDetailsTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error fetching document format files from: {Url}", documentsUrl);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching document format files from: {Url}", documentsUrl);
@@ -129,7 +145,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Data Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Lists all data files (XML, XBRL, JSON, etc.) available in a filing.")]
     public async Task<string> GetDataFiles(
         [Description("The documents URL for the filing")] string documentsUrl,
@@ -157,6 +173,11 @@ internal class FilingDetailsTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error fetching data files from: {Url}", documentsUrl);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching data files from: {Url}", documentsUrl);
@@ -164,7 +185,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Filing Document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Downloads the full content of a SEC filing document. Returns clean markdown by default for LLM processing, or HTML if format='html'. Note: Filings can be very large (10-50MB). Consider using PreviewFilingSections for targeted analysis.")]
     public async Task<string> GetFilingDocument(
         [Description("The filing accession number (format: 0000000000-00-000000)")] string accessionNumber,
@@ -191,6 +212,11 @@ internal class FilingDetailsTools
 
             return content;
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error fetching filing document: {Accession}", accessionNumber);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching filing document: {Accession}", accessionNumber);
@@ -198,7 +224,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Preview Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Preview available sections in a SEC filing WITHOUT full content. Returns section IDs, titles, and brief snippets. Use this FIRST to discover sections, then use GetFilingSections with the IDs to get actual content.")]
     public async Task<string> PreviewFilingSections(
         [Description("The filing accession number")] string accessionNumber,
@@ -234,6 +260,11 @@ internal class FilingDetailsTools
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error previewing filing sections: {Accession}", accessionNumber);
+            return AccessDeniedText.For(ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error previewing filing sections: {Accession}", accessionNumber);
@@ -241,7 +272,7 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool]
+    [McpServerTool(Title = "Get Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Retrieve FULL CONTENT of specific filing sections by anchor IDs as clean markdown by default. You must call PreviewFilingSections first to get the anchor IDs. Pass the IDs you want to extract.")]
     public async Task<string> GetFilingSections(
         [Description("The filing accession number")] string accessionNumber,
@@ -288,6 +319,11 @@ internal class FilingDetailsTools
             }
 
             return "No sections found matching the provided anchor IDs.";
+        }
+        catch (SecEdgarAccessDeniedException ex)
+        {
+            _logger.LogWarning(ex, "Error fetching filing sections: {Accession}", accessionNumber);
+            return AccessDeniedText.For(ex);
         }
         catch (Exception ex)
         {
