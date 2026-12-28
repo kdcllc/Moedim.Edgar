@@ -44,6 +44,45 @@ If you like or are using this project to learn or start your solution, please gi
 dotnet add package Moedim.Edgar
 ```
 
+### Project Template (Moedim base)
+
+```bash
+# install the template locally from the repo root
+dotnet new install ./templates
+
+# scaffold a Moedim-style library with shared build/versioning defaults
+dotnet new moedim-template -n MyMoedimLib \
+    --Author "Your Name" \
+    --Company "Your Company" \
+    --RepositoryUrl "https://github.com/your/repo" \
+    --PackageDescription "My Moedim-based library"
+
+cd MyMoedimLib
+dotnet restore
+dotnet test
+```
+
+### Project Template (Moedim MCP server)
+
+```bash
+# install the template locally from the repo root
+dotnet new install ./templates
+
+# scaffold an MCP server repo
+dotnet new moedim-mcp -n MyMcpServer \
+    --Author "Your Name" \
+    --Company "Your Company" \
+    --RepositoryUrl "https://github.com/your/repo" \
+    --PackageDescription "My MCP server" \
+    --PackageId "My.Mcp.Server" \
+    --ServerName "io.github.yourname/mcp-server" \
+    --ServerVersion "1.0.0"
+
+cd MyMcpServer
+dotnet restore
+dotnet run --project src/My.Mcp.Server/My.Mcp.Server.csproj
+```
+
 ### MCP Server for AI Integration
 
 For AI assistant integration via Model Context Protocol (MCP), install the companion MCP server package:
@@ -54,6 +93,7 @@ dnx Moedim.Edgar.Mcp --version 1.0.0 --yes
 ```
 
 The MCP server provides:
+
 - **17 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
 - **6 guided prompts** for structured analysis workflows (company assessment, peer comparison, change tracking, and more)
 
@@ -271,7 +311,8 @@ Task<string?> GetFilingDocumentAsync(
 
 Extract specific sections from filings using a two-step workflow:
 
-**Step 1: Preview Sections**
+##### Step 1: Preview Sections
+
 ```csharp
 Task<FilingSectionsResult?> GetFilingSectionsAsync(
     string accessionNumber,
@@ -282,10 +323,12 @@ Task<FilingSectionsResult?> GetFilingSectionsAsync(
 
 With `request.PreviewOnly = true`, returns section IDs and titles without full content.
 
-**Step 2: Get Full Sections**
+##### Step 2: Get Full Sections
+
 With `request.PreviewOnly = false` and specific `request.AnchorIds`, returns full content of selected sections.
 
 **FilingSectionsRequest Properties:**
+
 - `PreviewOnly` - Return only section metadata
 - `AnchorIds` - List of section IDs to retrieve
 - `Format` - "markdown" (default) or "html"
