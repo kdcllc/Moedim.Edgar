@@ -5,6 +5,60 @@ All notable changes to Moedim.Edgar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0]
+
+### Breaking Changes
+
+- The library targets `net10.0` only
+- `EdgarSearchResponse.NextPageUrl` is renamed to `NextCursor` (an opaque token, not a URL)
+- `IEdgarSearchService.NextPageAsync(nextPageUrl)` is now `NextPageAsync(cursor)`
+- `EdgarSearchQuery.ResultsPerPage` is replaced by `PageSize` (1 to 1000, default 40)
+- HTTP 403 is no longer retried
+- Every HTTP 403 opens a shared cooldown (`AccessDeniedCooldown`, default 10 minutes) during which no requests are sent
+- `SecEdgarClient` throws `SecEdgarException` or `SecEdgarAccessDeniedException` (both are `InvalidOperationException`)
+- `FilingDetailsService` no longer swallows `SecEdgarAccessDeniedException`
+- The default User-Agent is now `{AppName}/{AppVersion} {Email}`; a User-Agent must contain an email and no URL
+- Polly v7 is replaced by `Microsoft.Extensions.Http.Resilience`
+- `ModelContextProtocol` is upgraded to 2.5.0
+- The MCP `GetNextFilingsPage` tool takes `cursor`
+- The MCP `SearchCompanyFilings` output returns `NextCursor` instead of `NextPageUrl`
+- The MCP server no longer reads `EDGAR_REQUEST_DELAY_MS`; use `EDGAR_MAX_REQUESTS_PER_SECOND`
+- `RequestDelay` is obsolete and ignored; unless `RetryDelay` is set, the default retry base delay is now `TimeoutDelay` (2 s) instead of `RequestDelay` (250 ms)
+- The `CompanyLookupService` constructor now requires `ICacheService`
+- The `SecEdgarClient` constructor now takes `SecEdgarAccessGate`
+
+### Added
+
+- Ticker-file lookup: `FindTickerAsync` and `GetTickersAsync`
+- `ISubmissionsService` over the SEC submissions JSON
+- `IEdgarSearchService.SearchAllAsync` to stream every matching filing
+- `EdgarSearchResult` fields: `AccessionNumber`, `ReportDate`, `AcceptanceDateTime`, `PrimaryDocument`, `PrimaryDocumentUrl`, `Items`, `IsXbrl`, `IsInlineXbrl`
+- `EdgarSearchQuery.FiledAfter`
+- `SecEdgarOptions.MaxRequestsPerSecond` and `AccessDeniedCooldown`
+- MCP tool annotations
+- `EDGAR_MAX_REQUESTS_PER_SECOND` environment variable for the MCP server
+
+### Changed
+
+- Company lookup and filing search use the official SEC JSON instead of `cgi-bin` scraping
+- Filings with an unparseable date are excluded when any date bound (`PriorTo` or `FiledAfter`) is set
+- All request attempts, including retries, share a token-bucket rate limiter
+- Responses are requested with gzip/deflate compression
+
+### Fixed
+
+- MCP tool count documentation (15 tools)
+
+### Migration
+
+```csharp
+// 1.x: new EdgarSearchQuery { Symbol = "AAPL", ResultsPerPage = EdgarSearchResultsPerPage.Entries40 }
+//      response = await search.NextPageAsync(response.NextPageUrl);
+var response = await search.SearchAsync(new EdgarSearchQuery { Symbol = "AAPL", PageSize = 40 });
+if (response.NextCursor is { } cursor)
+    response = await search.NextPageAsync(cursor);
+```
+
 ## [1.1.0]
 
 ### Added
