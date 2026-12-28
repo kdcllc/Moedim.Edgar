@@ -11,15 +11,7 @@ on:
 
   push:
     branches:
-      - dev
       - master
-
-  pull_request:
-    branches:
-      - dev
-      - master
-    types:
-      - closed
 
 # environment vars
 env:
@@ -89,6 +81,12 @@ jobs:
         run: |
           dotnet pack src/Moedim.Edgar.Mcp/Moedim.Edgar.Mcp.csproj --configuration ${{ env.configuration }} -p:Version=${{ steps.gitversion.outputs.semVer }} -o packages
 
+      - name: Upload packages artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages/*.nupkg
+
       # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing
       - name: NuGet login (OIDC -> temp API key)
         uses: NuGet/login@v1
@@ -101,6 +99,10 @@ jobs:
 
   tag:
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' && needs.build.outputs.CommitsSinceVersionSource > 0 # only release on push/dispatch when there has been a commit
+    concurrency:
+      group: release-${{ needs.build.outputs.Version }}
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -112,12 +114,14 @@ jobs:
           echo "Version: ${{ needs.build.outputs.Version }}"
           echo "CommitsSinceVersionSource: ${{ needs.build.outputs.CommitsSinceVersionSource }}"
 
-      - name: Create Tag and Release
-        id: create_release
-        uses: actions/create-release@v1.1.1
-        if: needs.build.outputs.CommitsSinceVersionSource > 0 # only create a release if there has been a commit
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # this token is provided by actions not need to create
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
         with:
-          tag_name: ${{ needs.build.outputs.Version }}
-          release_name: Release ${{ needs.build.outputs.Version }}
+          name: packages
+          path: packages
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/create-release.sh "${{ needs.build.outputs.Version }}" packages "${{ github.sha }}"
