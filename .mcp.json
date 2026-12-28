@@ -1,0 +1,33 @@
+{
+  "mcpServers": {
+    "moedim-edgar-mcp": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "src/Moedim.Edgar.Mcp/Moedim.Edgar.Mcp.csproj"
+      ]
+    },
+    "sequential-thinking": {
+      "type": "stdio",
+      "command": "/bin/bash",
+      "args": [
+        "-c",
+        "source ~/.nvm/nvm.sh && npx -y @modelcontextprotocol/server-sequential-thinking"
+      ]
+    },
+    "context7": {
+      "type": "stdio",
+      "command": "/bin/bash",
+      "args": [
+        "-c",
+        "source ~/.nvm/nvm.sh && npx -y @upstash/context7-mcp@latest"
+      ]
+    },
+    "microsoft-docs": {
+      "type": "http",
+      "url": "https://learn.microsoft.com/api/mcp"
+    }
+  }
+}

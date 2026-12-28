@@ -26,7 +26,8 @@ A full-repo starter for building Model Context Protocol (MCP) servers with .NET.
 
 ## What’s included
 
-- .github workflows, agent prompts, and instructions
+- .github workflows (CI and publish)
+- Claude Code agents, skills and rules (`.claude/`) plus `.mcp.json`
 - .config/dotnet-tools.json
 - .vscode settings and MCP config wired to the generated project
 - Directory.Build.props, Directory.Packages.props, GitVersion.yml, .gitignore, LICENSE

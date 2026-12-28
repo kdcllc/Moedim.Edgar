@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "agent-kit": {
+      "commit": "cbacfbbe57e962e63c596b3a424e1d411fa3871b",
+      "computedHash": "944aeaa85275779242a53ec0452fb54f75128396d39a7ea197f31cc9c21354bb",
+      "skillPath": "skills/agent-kit/SKILL.md",
+      "source": "kdcllc/skills",
+      "sourceType": "github"
+    },
+    "dotnet-backend-patterns": {
+      "commit": "6bd882757248cbe78282d8625b61fec169bf3045",
+      "computedHash": "afad41d2d4878462a6d49dfc9ef7844e413f58d797ecbe9fd998b84d4e68d342",
+      "skillPath": "plugins/dotnet-contribution/skills/dotnet-backend-patterns/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "dotnet-best-practices": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "2e386d6bb04d6e0c706faa8755059d961c57d9319dab2ce19c41d28198cc7be9",
+      "skillPath": "skills/dotnet-best-practices/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "github-actions-templates": {
+      "commit": "6bd882757248cbe78282d8625b61fec169bf3045",
+      "computedHash": "3f572fc61fbe7f75e7b943e1a7c1453575675d3e2c924a3b53134a73dc81dda4",
+      "skillPath": "plugins/cicd-automation/skills/github-actions-templates/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "mcp-builder": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "5a699fa929d99d7e6b1ebe10f13bf960d9ad452b70bd0733efd5d1de9524e285",
+      "skillPath": "skills/mcp-builder/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
