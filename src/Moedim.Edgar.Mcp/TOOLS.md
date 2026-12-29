@@ -1,13 +1,14 @@
 # Moedim.Edgar.Mcp Tools & Prompts Documentation
 
-This MCP server exposes 16 tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
+This MCP server exposes 21 tools and 6 guided prompts for accessing and analyzing SEC EDGAR data through the Model Context Protocol.
 
 ## Table of Contents
 
-- [Tools (16 total)](#tools)
+- [Tools (21 total)](#tools)
   - [Company Data Tools (5)](#-company-data-tools-5-tools)
   - [Filing Search Tools (4)](#-filing-search-tools-4-tools)
   - [Filing Details Tools (7)](#-filing-details-tools-7-tools)
+  - [Filing Index, Ownership and Full-Text Search Tools (5)](#-filing-index-ownership-and-full-text-search-tools-5-tools)
 - [Tool annotations](#tool-annotations)
 - [Prompts (6 total)](#prompts)
   - [Analysis Workflows](#analysis-workflows)
@@ -31,7 +32,7 @@ Convert a stock ticker symbol to a CIK number.
 
 - `symbol` (string, required): Stock ticker symbol (e.g., "AAPL", "MSFT", "TSLA")
 
-**Returns:** CIK number as a string
+**Returns:** CIK number as text (`CIK for <symbol>: <cik>`). Structured content: `symbol`, `cik`.
 
 **Example:**
 
@@ -51,7 +52,7 @@ Get all financial facts for a company by CIK.
 
 - `cik` (integer, required): Company CIK number
 
-**Returns:** Complete company facts data including all financial metrics across all reporting periods
+**Returns:** A JSON summary (`CompanyName`, `CIK`, `FactCount`, `Facts`). Structured content: `companyName`, `cik`, `factCount` and `facts` (first 10, each with `tag`, `label`, `description`, `dataPointCount`).
 
 **Example:**
 
@@ -74,7 +75,7 @@ Get historical data for a specific financial concept (e.g., revenue, assets).
 - `taxonomy` (string, optional): XBRL taxonomy (default: `us-gaap`; e.g., "ifrs-full", "dei", "srt")
 - `deduplicate` (boolean, optional): Remove repeats of the same fact across filings, grouped by unit, start and end (default: `false`)
 
-**Returns:** `CompanyName`, `CIK`, `Tag`, `Label`, `Description`, `DataPointCount` and `RecentDataPoints` (the 5 most recently filed), each with `Value`, `FiscalYear`, `Period`, `Filed`, `Form`, `Unit`, `AccessionNumber` and `Frame`. With `deduplicate`, the count and data points reflect the deduplicated list.
+**Returns:** `CompanyName`, `CIK`, `Tag`, `Label`, `Description`, `DataPointCount` and `RecentDataPoints` (the 5 most recently filed), each with `Value`, `FiscalYear`, `Period`, `Filed`, `Form`, `Unit`, `AccessionNumber` and `Frame`. With `deduplicate`, the count and data points reflect the deduplicated list. Structured content uses the same fields in camelCase (`companyName`, `cik`, `recentDataPoints`, ...).
 
 **Example:**
 
@@ -95,7 +96,7 @@ List commonly used financial concepts for reference.
 
 **Parameters:** None
 
-**Returns:** List of common US-GAAP concepts with descriptions
+**Returns:** Common US-GAAP concepts. Structured content: `incomeStatement`, `balanceSheet`, `cashFlow` (string arrays).
 
 **Categories:**
 
@@ -120,7 +121,7 @@ Get one XBRL fact per filer for a calendar period (SEC Frames API), to compare c
 - `taxonomy` (string, optional): XBRL taxonomy (default: `us-gaap`)
 - `maxResults` (integer, optional): Data points to return (default: 25, clamped to 1–200)
 
-**Returns:** `Taxonomy`, `Tag`, `Unit`, `Period`, `Label`, `Count` (number of data points reported by SEC) and `Data` (largest `Value` first), each with `Cik`, `EntityName`, `Location`, `Start`, `End`, `Value` and `AccessionNumber`
+**Returns:** `Taxonomy`, `Tag`, `Unit`, `Period`, `Label`, `Count` (number of data points reported by SEC) and `Data` (largest `Value` first), each with `Cik`, `EntityName`, `Location`, `Start`, `End`, `Value` and `AccessionNumber`. Structured content uses the same fields in camelCase.
 
 An invalid argument returns an error result (`isError: true`) whose text contains `Error: …`.
 
@@ -188,7 +189,7 @@ Get the most recent filings across all companies.
 
 - `formType` (string, optional): Filing form type (e.g., "10-K", "10-Q", "8-K")
 
-**Returns:** `ResultCount` and `Filings`, each with `CompanyName`, `CIK`, `FormType`, `FilingDate`, `Description` and `DocumentsUrl`
+**Returns:** `ResultCount` and `Filings`, each with `CompanyName`, `CIK`, `FormType`, `FilingDate`, `Description` and `DocumentsUrl`. Structured content uses the same fields in camelCase (`resultCount`, `filings`, `companyName`, ...).
 
 **Example:**
 
@@ -208,7 +209,7 @@ Get the next page of search results from a previous search.
 
 - `cursor` (string, required): Opaque token taken from the `NextCursor` field of a previous result. Pass it unchanged; do not build or edit it.
 
-**Returns:** Next page of results, in the same shape as `search_company_filings`. An invalid cursor returns an error result (`isError: true`) whose text contains `Error: Invalid search cursor`.
+**Returns:** Next page of results, in the same shape as `search_company_filings`. An invalid cursor returns an error result (`isError: true`) whose text contains `Error: Invalid search cursor`. Structured content: `totalResults`, `hasMore`, `nextCursor` and `filings`.
 
 **Example:**
 
@@ -226,7 +227,7 @@ List commonly used SEC form types with descriptions.
 
 **Parameters:** None
 
-**Returns:** List of common SEC forms with descriptions
+**Returns:** Common SEC forms with descriptions. Structured content: `annualReports`, `quarterlyReports`, `currentReports`, `ownership`, `proxyStatements`, `registration`, each a list of `form` and `description`.
 
 **Categories:**
 
@@ -250,7 +251,7 @@ Get comprehensive details about a specific filing.
 
 - `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
-**Returns:** Complete filing details including documents, data files, and metadata
+**Returns:** Filing details. Structured content: `entityName`, `cik`, `formType`, `filingDate`, `periodOfReport`, `accepted`, `accessionNumber`, `documentFormatFiles` and `dataFiles` (each with `sequence`, `description`, `documentType`, `documentName`, `url`, `sizeKB`).
 
 **Example:**
 
@@ -270,7 +271,7 @@ Extract the company CIK from a filing documents URL.
 
 - `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
-**Returns:** Company CIK number
+**Returns:** CIK as text (`CIK: <cik>`). Structured content: `documentsUrl`, `cik`.
 
 **Example:**
 
@@ -290,7 +291,7 @@ Get all document format files (HTML, XBRL, etc.) from a filing.
 
 - `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
-**Returns:** List of document files with URLs, sizes, and descriptions
+**Returns:** Document files with URLs, sizes and descriptions. Structured content: `totalFiles` and `files` (`sequence`, `description`, `documentType`, `documentName`, `url`, `sizeKB`).
 
 **File Types:**
 
@@ -317,7 +318,7 @@ Get structured data files (XML, JSON, XBRL) from a filing.
 
 - `documentsUrl` (string, required): Filing documents URL (the `DocumentsUrl` of a search result)
 
-**Returns:** List of data files for programmatic access
+**Returns:** Data files for programmatic access. Structured content: `totalFiles` and `files` (same fields as `get_document_format_files`).
 
 **Data File Types:**
 
@@ -346,7 +347,7 @@ Download the complete content of a SEC filing document in markdown or HTML forma
 - `tickerOrCik` (string, optional): Company ticker symbol or CIK to help locate the filing
 - `format` (string, optional): Output format - 'markdown' (default, clean text) or 'html' (raw HTML)
 
-**Returns:** Complete filing content in the requested format
+**Returns:** Filing content in the requested format as text. Structured content: `accessionNumber`, `format`, `truncated` and `content` (the same text).
 
 **Warning:** Filings can be very large (10-50MB for 10-K forms). For targeted analysis, use `preview_filing_sections` and `get_filing_sections` instead.
 
@@ -373,7 +374,7 @@ Preview all available sections in a SEC filing WITHOUT retrieving full content. 
 - `accessionNumber` (string, required): Filing accession number
 - `tickerOrCik` (string, optional): Company ticker symbol or CIK
 
-**Returns:** Table of contents with section IDs, titles, and brief snippets
+**Returns:** Table of contents with section IDs, titles and brief snippets. Structured content: `totalSections` and `sections` (`anchorId`, `title`, `preview`).
 
 **Workflow:**
 
@@ -426,7 +427,7 @@ Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdow
 - `merge` (boolean, optional): If true, combines all sections into single content block. If false, returns sections separately.
 - `format` (string, optional): Output format - 'markdown' (default) or 'html'
 
-**Returns:** Full content of the specified sections in the requested format
+**Returns:** Full content of the specified sections (a JSON array, or merged text with `merge`). Structured content is always an object: `accessionNumber`, `merged`, `mergedContent` and `sections` (`anchorId`, `title`, `content`).
 
 **Use Cases:**
 
@@ -447,6 +448,84 @@ Retrieve FULL CONTENT of specific filing sections by anchor IDs in clean markdow
 ```
 
 ---
+
+## 🗂️ Filing Index, Ownership and Full-Text Search Tools (5 tools)
+
+Added in 2.3.0. All five return structured content.
+
+### 17. `get_filing_index`
+
+List every file in a filing's EDGAR directory.
+
+**Parameters:**
+
+- `cik` (integer, required): CIK of the filer
+- `accessionNumber` (string, required): Filing accession number
+
+**Returns:** `directoryName`, `parentDirectory` and `items` (`name`, `type`, `size`, `lastModified`, `url`).
+
+---
+
+### 18. `get_daily_index`
+
+List all filings made on one day from the EDGAR daily index.
+
+**Parameters:**
+
+- `date` (string, required): `yyyy-MM-dd`; anything else returns `Error: date must be yyyy-MM-dd.`
+- `formType` (string, optional): Only this form type; default all
+- `maxResults` (integer, optional): 1-1000 (clamped), default 100
+
+**Returns:** `date`, `totalEntries` (before truncation), `truncated` and `entries` (`cik`, `companyName`, `formType`, `dateFiled`, `accessionNumber`, `url`).
+
+---
+
+### 19. `get_insider_transactions`
+
+Parse a Form 3, 4 or 5 insider ownership filing.
+
+**Parameters:**
+
+- `cik` (integer, required): CIK the filing is stored under
+- `accessionNumber` (string, required): Filing accession number
+
+**Returns:** `issuer`, `reportingOwners`, `nonDerivativeTransactions`, `nonDerivativeHoldings`, `derivativeTransactions`, `derivativeHoldings`, `footnotes`, `remarks`, `accessionNumber` and `sourceUrl`.
+
+---
+
+### 20. `get_13f_holdings`
+
+Parse a Form 13F-HR institutional holdings report.
+
+**Parameters:**
+
+- `cik` (integer, required): CIK of the filing manager
+- `accessionNumber` (string, required): Filing accession number
+- `maxHoldings` (integer, optional): 1-5000 (clamped), default 200
+
+**Returns:** report cover fields (`formType`, `periodOfReport`, `filingManagerName`, `filerCik`, `isAmendment`, `amendmentType`, `tableEntryTotal`, `tableValueTotal`), `totalHoldings`, `truncated`, `valueUnitNote` (values are in whole dollars for filings made on or after 2023-01-03 and in thousands of dollars for earlier filings; the filing date decides, not the period) and `holdings`.
+
+---
+
+### 21. `search_full_text`
+
+Search the text of EDGAR filings. Uses an undocumented SEC endpoint that may change without notice.
+
+**Parameters:**
+
+- `query` (string, required): Search phrase
+- `forms` (string, optional): Comma-separated form types; default all
+- `startDate`, `endDate` (string, optional): `yyyy-MM-dd`; default unbounded
+- `ciks` (string, optional): Comma-separated CIKs; default all filers
+- `from` (integer, optional): Result offset, default 0
+
+**Returns:** `totalHits`, `totalRelation`, `from`, `nextFrom` and `hits`. Invalid dates or CIKs return an `Error:` result.
+
+---
+
+## Structured output
+
+Every tool returns `structuredContent` and declares an `outputSchema` (camelCase property names) in addition to its text content block. The text block is unchanged from 2.2, so existing clients keep working. The fields of each tool are listed under its **Returns** entry.
 
 ## Tool annotations
 

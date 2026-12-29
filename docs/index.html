@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moedim.Edgar - SEC EDGAR client and MCP server for .NET</title>
+<meta name="description" content="A C# client library and MCP server for SEC EDGAR: company facts, filings, insider transactions, 13F holdings and full-text search. Targets .NET 10.">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="Moedim.Edgar logo"><span>Moedim.Edgar</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#about">About</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#library">Library</a></li>
+        <li><a href="#mcp">MCP server</a></li>
+        <li><a href="#tools">Tools</a></li>
+        <li><a href="#fair-access">Fair access</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Moedim.Edgar</h1>
+      <p class="lead">A C# client library and MCP server for SEC EDGAR: company facts, filings, insider transactions, 13F holdings and full-text search.</p>
+      <div class="btns">
+        <a class="btn primary" href="#install">Get started</a>
+        <a class="btn" href="https://github.com/kdcllc/Moedim.Edgar">GitHub</a>
+        <a class="btn" href="https://www.nuget.org/packages/Moedim.Edgar">NuGet</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="about">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <div class="grid">
+        <article class="card"><h3>Library</h3><p><code>Moedim.Edgar</code> wraps SEC EDGAR with dependency-injection services for company facts, submissions, filing indexes, Form 4 insider transactions, 13F holdings, latest filings and full-text search. It handles the SEC User-Agent, rate limiting, retries and caching for you.</p></article>
+        <article class="card"><h3>MCP server</h3><p><code>Moedim.Edgar.Mcp</code> exposes the same data as Model Context Protocol tools, so AI assistants such as Claude Desktop can query EDGAR directly. Tools return text plus typed structured output.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <pre><code>dotnet add package Moedim.Edgar
+dotnet tool install -g Moedim.Edgar.Mcp
+dotnet new install ./templates</code></pre>
+      <p>The last command, run from a clone of the repository, installs the <code>moedim-mcp</code> template for building your own MCP server.</p>
+    </div>
+  </section>
+
+  <section id="library">
+    <div class="wrap">
+      <h2>Library quick start</h2>
+      <pre><code>using Microsoft.Extensions.DependencyInjection;
+
+services.AddSecEdgar(options =&gt;
+{
+    options.AppName = "YourCompany";
+    options.AppVersion = "1.0.0";
+    options.Email = "your@email.com";
+    options.MaxRequestsPerSecond = 8;
+    options.MaxRetryCount = 3;
+});</code></pre>
+    </div>
+  </section>
+
+  <section id="mcp">
+    <div class="wrap">
+      <h2>MCP server setup</h2>
+      <p>Add the server to your MCP client configuration, for example <code>claude_desktop_config.json</code>. <code>EDGAR_EMAIL</code> is required.</p>
+      <pre><code>{
+  "mcpServers": {
+    "edgar": {
+      "command": "Moedim.Edgar.Mcp",
+      "env": {
+        "EDGAR_APP_NAME": "ClaudeDesktop",
+        "EDGAR_EMAIL": "your.name@your-domain.com"
+      }
+    }
+  }
+}</code></pre>
+    </div>
+  </section>
+
+  <section id="tools">
+    <div class="wrap">
+      <h2>Tools</h2>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Area</th><th>Tools</th></tr></thead>
+        <tbody>
+          <tr><td>Company lookup</td><td><code>get_cik_from_symbol</code>, <code>get_cik_from_filing</code></td></tr>
+          <tr><td>Company data (XBRL)</td><td><code>get_company_facts</code>, <code>get_company_concept</code>, <code>get_frame</code>, <code>list_common_concepts</code></td></tr>
+          <tr><td>Filings</td><td><code>search_company_filings</code>, <code>get_latest_filings</code>, <code>get_next_filings_page</code>, <code>list_common_form_types</code>, <code>get_filing_details</code></td></tr>
+          <tr><td>Filing documents</td><td><code>get_document_format_files</code>, <code>get_data_files</code>, <code>get_filing_document</code>, <code>preview_filing_sections</code>, <code>get_filing_sections</code></td></tr>
+          <tr><td>Indexes</td><td><code>get_filing_index</code>, <code>get_daily_index</code></td></tr>
+          <tr><td>Ownership and holdings</td><td><code>get_insider_transactions</code>, <code>get_13f_holdings</code></td></tr>
+          <tr><td>Search</td><td><code>search_full_text</code></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="fair-access">
+    <div class="wrap">
+      <h2>SEC fair access</h2>
+      <p class="note">The SEC requires every automated client to identify itself with a User-Agent that includes a contact email, and to stay at or below 10 requests per second. Moedim.Edgar sends the User-Agent from your <code>AppName</code>, <code>AppVersion</code> and <code>Email</code> settings and throttles requests for you. If the SEC denies access with HTTP 403, requests pause instead of retrying.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div>Moedim.Edgar is open source under the MIT license.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/Moedim.Edgar#readme">README</a></li>
+      <li><a href="https://github.com/kdcllc/Moedim.Edgar/blob/master/src/Moedim.Edgar.Mcp/TOOLS.md">TOOLS.md</a></li>
+      <li><a href="https://github.com/kdcllc/Moedim.Edgar/blob/master/CHANGELOG.md">CHANGELOG</a></li>
+      <li><a href="https://github.com/kdcllc/Moedim.Edgar/tree/master/templates/moedim-mcp">Template</a></li>
+      <li><a href="https://github.com/kdcllc/Moedim.Edgar/blob/master/LICENSE">License</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

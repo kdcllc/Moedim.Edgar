@@ -89,19 +89,38 @@ public class SecEdgarClient(
                 url);
         }
 
-        // Block before reading the body: every 403 starts the cooldown, whatever the body says
-        // and even if the read is cancelled.
-        var blockedUntil = _accessGate.Block(_options.AccessDeniedCooldown);
-
+        // Read the body before deciding whether to block. A cancelled read blocks first (conservative),
+        // then propagates; any other read failure is treated as an empty body and blocks.
         var body = string.Empty;
         try
         {
             body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            _accessGate.Block(_options.AccessDeniedCooldown);
+            throw;
+        }
+        catch (Exception ex)
         {
             _logger.LogWarning(ex, "Unable to read the 403 response body for URL: {Url}", url);
         }
+
+        // SEC Archives is backed by an S3 store that answers a request for a missing key with 403 and an
+        // S3 AccessDenied XML body, not 404. Real rate blocks are HTML pages, so only that exact shape on an
+        // Archives URL is treated as not found and must not open the fair-access cooldown.
+        if (IsArchivesMissingObject(url, body))
+        {
+            _logger.LogWarning(
+                "SEC Archives returned 403 AccessDenied for a missing object at {Url}; treated as not found",
+                url);
+            return new SecEdgarException(
+                $"SEC Archives object not found at '{url}' (SEC returned 403 AccessDenied for a missing object).",
+                HttpStatusCode.NotFound,
+                url);
+        }
+
+        var blockedUntil = _accessGate.Block(_options.AccessDeniedCooldown);
 
         var isUndeclared = body.Contains(UndeclaredToolMarker, StringComparison.OrdinalIgnoreCase);
         var message = $"SEC EDGAR denied access (403) for URL '{url}'. Requests are paused until {blockedUntil:O}.";
@@ -112,5 +131,21 @@ public class SecEdgarClient(
         }
 
         return new SecEdgarAccessDeniedException(message, url, isUndeclared, blockedUntil);
+    }
+
+    private static bool IsArchivesMissingObject(string url, string body)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Host, "www.sec.gov", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.StartsWith("/Archives/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var trimmed = body.Trim();
+        return (trimmed.StartsWith("<?xml", StringComparison.Ordinal) || trimmed.StartsWith("<Error>", StringComparison.Ordinal))
+            && trimmed.Contains("<Code>AccessDenied</Code>", StringComparison.Ordinal)
+            && trimmed.Contains("<RequestId>", StringComparison.Ordinal)
+            && !trimmed.Contains(UndeclaredToolMarker, StringComparison.OrdinalIgnoreCase);
     }
 }

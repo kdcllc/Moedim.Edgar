@@ -5,6 +5,27 @@ All notable changes to Moedim.Edgar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0]
+
+### Added
+
+- Four services with models and DI registration: `IFilingIndexService` (filing folder index and daily index), `IOwnershipService` (Form 3/4/5 XML), `IThirteenFService` (13F-HR XML) and `IFullTextSearchService` (SEC full-text search)
+- Five MCP tools: `get_filing_index`, `get_daily_index`, `get_insider_transactions`, `get_13f_holdings` and `search_full_text` (21 tools in total)
+- Structured output (typed `structuredContent`) on all 21 MCP tools, next to the existing text output
+- `templates/moedim-mcp`: a structured-output sample tool
+- A GitHub Pages site (`docs/`, deployed by `pages.yml`)
+- Library sample commands: `filing-index`, `daily-index`, `form4`, `13f` and `search`
+
+### Changed
+
+- Latest filings read the SEC Atom feed instead of scraping HTML; the public API is the same, and the form type is now URL-encoded; unparsable Atom entries are skipped
+- BEHAVIOR CHANGE: latest filings throw `FormatException` for a malformed feed instead of returning an empty list
+- MCP tool text output is unchanged
+
+### Fixed
+
+- SEC Archives requests for a missing object (SEC returns 403 AccessDenied from its S3 store) no longer open the 10-minute fair-access cooldown; they raise a not-found `SecEdgarException`, so `GetDailyIndexAsync` returns an empty list for weekends and holidays.
+
 ## [2.2.0]
 
 ### Added

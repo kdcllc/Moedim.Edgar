@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 using Moedim.Edgar.Models.Fillings;
+using Moedim.Edgar.Models.Search;
 
 var host = Host.CreateDefaultBuilder(args)
     // The sample reports errors itself, so library and HTTP pipeline logs are turned off.
@@ -29,6 +30,10 @@ var companyConceptService = scope.ServiceProvider.GetRequiredService<ICompanyCon
 var edgarSearchService = scope.ServiceProvider.GetRequiredService<IEdgarSearchService>();
 var latestFilingsService = scope.ServiceProvider.GetRequiredService<IEdgarLatestFilingsService>();
 var filingDetailsService = scope.ServiceProvider.GetRequiredService<IFilingDetailsService>();
+var filingIndexService = scope.ServiceProvider.GetRequiredService<IFilingIndexService>();
+var ownershipService = scope.ServiceProvider.GetRequiredService<IOwnershipService>();
+var thirteenFService = scope.ServiceProvider.GetRequiredService<IThirteenFService>();
+var fullTextSearchService = scope.ServiceProvider.GetRequiredService<IFullTextSearchService>();
 
 // Parse command line arguments
 if (args.Length == 0)
@@ -42,6 +47,11 @@ if (args.Length == 0)
     Console.WriteLine("  edgar-cli facts <cik>                       Get all company facts");
     Console.WriteLine("  edgar-cli concept <cik> <tag>               Get specific concept data (e.g., Revenues, Assets)");
     Console.WriteLine("  edgar-cli latest [form]                     Get latest filings across all companies");
+    Console.WriteLine("  edgar-cli filing-index <cik> <accession>    List the files of a filing folder");
+    Console.WriteLine("  edgar-cli daily-index <yyyy-MM-dd> [form]   List filings of a day from the daily index");
+    Console.WriteLine("  edgar-cli form4 <cik> <accession>           Parse a Form 3/4/5 ownership filing");
+    Console.WriteLine("  edgar-cli 13f <cik> <accession>             Parse a 13F-HR report (first 10 holdings)");
+    Console.WriteLine("  edgar-cli search <query> [forms]            Full-text search (forms comma separated)");
     Console.WriteLine();
     Console.WriteLine("Examples:");
     Console.WriteLine("  edgar-cli company AAPL");
@@ -49,6 +59,8 @@ if (args.Length == 0)
     Console.WriteLine("  edgar-cli facts 320193");
     Console.WriteLine("  edgar-cli concept 320193 Revenues");
     Console.WriteLine("  edgar-cli latest 10-K");
+    Console.WriteLine("  edgar-cli daily-index 2024-10-31 10-K");
+    Console.WriteLine("  edgar-cli search \"going concern\" 10-K,10-Q");
     return;
 }
 
@@ -129,6 +141,43 @@ try
         case "latest":
             var latestFormType = args.Length > 1 ? args[1] : null;
             await GetLatestFilings(latestFilingsService, latestFormType);
+            break;
+
+        case "filing-index":
+        case "form4":
+        case "13f":
+            if (args.Length < 3 || !long.TryParse(args[1], out var filingCik))
+            {
+                Console.WriteLine($"Usage: {command} <cik> <accession>");
+                Environment.ExitCode = 1;
+                return;
+            }
+            if (command == "filing-index")
+                await GetFilingIndex(filingIndexService, filingCik, args[2]);
+            else if (command == "form4")
+                await GetOwnership(ownershipService, filingCik, args[2]);
+            else
+                await GetThirteenF(thirteenFService, filingCik, args[2]);
+            break;
+
+        case "daily-index":
+            if (args.Length < 2 || !DateOnly.TryParse(args[1], out var indexDate))
+            {
+                Console.WriteLine("Usage: daily-index <yyyy-MM-dd> [form]");
+                Environment.ExitCode = 1;
+                return;
+            }
+            await GetDailyIndex(filingIndexService, indexDate, args.Length > 2 ? args[2] : null);
+            break;
+
+        case "search":
+            if (args.Length < 2)
+            {
+                Console.WriteLine("Usage: search <query> [forms]");
+                Environment.ExitCode = 1;
+                return;
+            }
+            await SearchFullText(fullTextSearchService, args[1], args.Length > 2 ? args[2] : null);
             break;
 
         default:
@@ -394,4 +443,74 @@ static async Task GetLatestFilings(IEdgarLatestFilingsService service, string? f
             Console.WriteLine($"  Description: {filing.Description}");
         Console.WriteLine();
     }
+}
+
+static async Task GetFilingIndex(IFilingIndexService service, long cik, string accession)
+{
+    Console.WriteLine($"Fetching filing index for CIK {cik}, accession {accession}...");
+
+    var index = await service.GetFilingIndexAsync(cik, accession);
+
+    Console.WriteLine();
+    Console.WriteLine($"Directory: {index.DirectoryName} ({index.Items.Count} item(s))");
+    foreach (var item in index.Items.Take(20))
+        Console.WriteLine($"  {item.Name} ({item.Type}, {item.Size?.ToString("N0") ?? "n/a"} bytes)");
+}
+
+static async Task GetDailyIndex(IFilingIndexService service, DateOnly date, string? formType)
+{
+    Console.WriteLine($"Fetching daily index for {date:yyyy-MM-dd} ({formType ?? "all forms"})...");
+
+    var entries = await service.GetDailyIndexAsync(date, formType);
+
+    Console.WriteLine();
+    Console.WriteLine($"{entries.Count} filing(s). First 20:");
+    foreach (var entry in entries.Take(20))
+        Console.WriteLine($"  {entry.FormType,-8} {entry.CompanyName} (CIK {entry.Cik}) {entry.AccessionNumber}");
+}
+
+static async Task GetOwnership(IOwnershipService service, long cik, string accession)
+{
+    Console.WriteLine($"Fetching ownership document for CIK {cik}, accession {accession}...");
+
+    var doc = await service.GetOwnershipDocumentAsync(cik, accession);
+
+    Console.WriteLine();
+    Console.WriteLine($"Form {doc.DocumentType}, period {doc.PeriodOfReport:yyyy-MM-dd}");
+    Console.WriteLine($"Issuer: {doc.Issuer.Name} ({doc.Issuer.TradingSymbol}, CIK {doc.Issuer.Cik})");
+    foreach (var owner in doc.ReportingOwners)
+        Console.WriteLine($"Reporting owner: {owner.Name} {owner.OfficerTitle}");
+    Console.WriteLine($"Non-derivative transactions: {doc.NonDerivativeTransactions.Count}, holdings: {doc.NonDerivativeHoldings.Count}");
+    Console.WriteLine($"Derivative transactions: {doc.DerivativeTransactions.Count}, holdings: {doc.DerivativeHoldings.Count}");
+    foreach (var t in doc.NonDerivativeTransactions.Take(10))
+        Console.WriteLine($"  {t.TransactionDate:yyyy-MM-dd} {t.TransactionCode} {t.SecurityTitle}: {t.Shares:N0} @ {t.PricePerShare:N2}");
+}
+
+static async Task GetThirteenF(IThirteenFService service, long cik, string accession)
+{
+    Console.WriteLine($"Fetching 13F report for CIK {cik}, accession {accession}...");
+
+    var report = await service.GetReportAsync(cik, accession);
+
+    Console.WriteLine();
+    Console.WriteLine($"{report.FormType} by {report.FilingManagerName}, period {report.PeriodOfReport:yyyy-MM-dd}");
+    Console.WriteLine($"Holdings: {report.Holdings.Count}, total value: {report.TableValueTotal:N0}");
+    foreach (var h in report.Holdings.Take(10))
+        Console.WriteLine($"  {h.NameOfIssuer} ({h.Cusip}): {h.SharesOrPrincipalAmount:N0} {h.SharesOrPrincipalType}, value {h.Value:N0}");
+}
+
+static async Task SearchFullText(IFullTextSearchService service, string query, string? forms)
+{
+    Console.WriteLine($"Searching filings for \"{query}\"...");
+
+    var result = await service.SearchAsync(new FullTextSearchQuery
+    {
+        Query = query,
+        Forms = forms?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    });
+
+    Console.WriteLine();
+    Console.WriteLine($"{result.TotalHits:N0} hit(s) ({result.TotalRelation}). First {result.Hits.Count}:");
+    foreach (var hit in result.Hits.Take(20))
+        Console.WriteLine($"  {hit.FilingDate:yyyy-MM-dd} {hit.FormType} {string.Join(", ", hit.DisplayNames)} {hit.Url}");
 }

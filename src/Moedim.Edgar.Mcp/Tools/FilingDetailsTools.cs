@@ -1,8 +1,9 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Moedim.Edgar.Mcp.Tools.Results;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Services;
 
@@ -25,9 +26,9 @@ internal class FilingDetailsTools
         _logger = logger;
     }
 
-    [McpServerTool(Title = "Get Filing Details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Filing Details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingDetailsResult))]
     [Description("Retrieves detailed information about a specific SEC filing including metadata and available documents.")]
-    public async Task<string> GetFilingDetails(
+    public async Task<CallToolResult> GetFilingDetails(
         [Description("The documents URL for the filing (obtained from search results)")] string documentsUrl,
         CancellationToken cancellationToken = default)
     {
@@ -37,36 +38,20 @@ internal class FilingDetailsTools
 
             var details = await _filingDetailsService.GetFilingDetailsAsync(documentsUrl, cancellationToken);
 
-            var summary = new
-            {
-                EntityName = details.EntityName,
-                CIK = details.EntityCik,
-                FormType = details.Form,
-                FilingDate = details.FilingDate,
-                PeriodOfReport = details.PeriodOfReport,
-                Accepted = details.Accepted,
-                AccessionNumber = $"{details.AccessionNumberP1}-{details.AccessionNumberP2}-{details.AccessionNumberP3}",
-                DocumentFormatFiles = details.DocumentFormatFiles?.Select(d => new
-                {
-                    Sequence = d.Sequence,
-                    d.Description,
-                    d.DocumentType,
-                    DocumentName = d.DocumentName,
-                    Url = d.Url,
-                    SizeKB = d.Size / 1024
-                }).ToList(),
-                DataFiles = details.DataFiles?.Select(d => new
-                {
-                    Sequence = d.Sequence,
-                    d.Description,
-                    d.DocumentType,
-                    DocumentName = d.DocumentName,
-                    Url = d.Url,
-                    SizeKB = d.Size / 1024
-                }).ToList()
-            };
+            var summary = new FilingDetailsResult(
+                details.EntityName,
+                details.EntityCik,
+                details.Form,
+                details.FilingDate,
+                details.PeriodOfReport,
+                details.Accepted,
+                $"{details.AccessionNumberP1}-{details.AccessionNumberP2}-{details.AccessionNumberP3}",
+                details.DocumentFormatFiles?.Select(d => new FilingFileItem(
+                    d.Sequence, d.Description, d.DocumentType, d.DocumentName, d.Url, d.Size / 1024)).ToList(),
+                details.DataFiles?.Select(d => new FilingFileItem(
+                    d.Sequence, d.Description, d.DocumentType, d.DocumentName, d.Url, d.Size / 1024)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -80,9 +65,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Get CIK from Filing", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get CIK from Filing", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingCikResult))]
     [Description("Retrieves the CIK (Central Index Key) from a filing documents URL.")]
-    public async Task<string> GetCikFromFiling(
+    public async Task<CallToolResult> GetCikFromFiling(
         [Description("The documents URL for the filing")] string documentsUrl,
         CancellationToken cancellationToken = default)
     {
@@ -92,7 +77,7 @@ internal class FilingDetailsTools
 
             var cik = await _filingDetailsService.GetCikFromFilingAsync(documentsUrl, cancellationToken);
 
-            return $"CIK: {cik}";
+            return ToolResults.Text($"CIK: {cik}", new FilingCikResult(documentsUrl, cik));
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -106,9 +91,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Get Document Format Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Document Format Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingFilesResult))]
     [Description("Lists all document format files (HTML, PDF, etc.) available in a filing.")]
-    public async Task<string> GetDocumentFormatFiles(
+    public async Task<CallToolResult> GetDocumentFormatFiles(
         [Description("The documents URL for the filing")] string documentsUrl,
         CancellationToken cancellationToken = default)
     {
@@ -118,21 +103,12 @@ internal class FilingDetailsTools
 
             var files = await _filingDetailsService.GetDocumentFormatFilesAsync(documentsUrl, cancellationToken);
 
-            var summary = new
-            {
-                TotalFiles = files?.Length ?? 0,
-                Files = files?.Select(f => new
-                {
-                    Sequence = f.Sequence,
-                    f.Description,
-                    f.DocumentType,
-                    DocumentName = f.DocumentName,
-                    Url = f.Url,
-                    SizeKB = f.Size / 1024
-                }).ToList()
-            };
+            var summary = new FilingFilesResult(
+                files?.Length ?? 0,
+                files?.Select(f => new FilingFileItem(
+                    f.Sequence, f.Description, f.DocumentType, f.DocumentName, f.Url, f.Size / 1024)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -146,9 +122,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Get Data Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Data Files", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingFilesResult))]
     [Description("Lists all data files (XML, XBRL, JSON, etc.) available in a filing.")]
-    public async Task<string> GetDataFiles(
+    public async Task<CallToolResult> GetDataFiles(
         [Description("The documents URL for the filing")] string documentsUrl,
         CancellationToken cancellationToken = default)
     {
@@ -158,21 +134,12 @@ internal class FilingDetailsTools
 
             var files = await _filingDetailsService.GetDataFilesAsync(documentsUrl, cancellationToken);
 
-            var summary = new
-            {
-                TotalFiles = files?.Length ?? 0,
-                Files = files?.Select(f => new
-                {
-                    Sequence = f.Sequence,
-                    f.Description,
-                    f.DocumentType,
-                    DocumentName = f.DocumentName,
-                    Url = f.Url,
-                    SizeKB = f.Size / 1024
-                }).ToList()
-            };
+            var summary = new FilingFilesResult(
+                files?.Length ?? 0,
+                files?.Select(f => new FilingFileItem(
+                    f.Sequence, f.Description, f.DocumentType, f.DocumentName, f.Url, f.Size / 1024)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -186,9 +153,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Get Filing Document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Filing Document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingDocumentResult))]
     [Description("Downloads the full content of a SEC filing document. Returns clean markdown by default for LLM processing, or HTML if format='html'. Note: Filings can be very large (10-50MB). Consider using PreviewFilingSections for targeted analysis.")]
-    public async Task<string> GetFilingDocument(
+    public async Task<CallToolResult> GetFilingDocument(
         [Description("The filing accession number (format: 0000000000-00-000000)")] string accessionNumber,
         [Description("Optional: Company ticker symbol or CIK to help locate the filing")] string? tickerOrCik = null,
         [Description("Output format: 'markdown' (default, clean text) or 'html' (raw HTML)")] string? format = null,
@@ -206,12 +173,14 @@ internal class FilingDetailsTools
             }
 
             // Truncate if too large (over 100KB)
+            var resolvedFormat = format ?? "markdown";
             if (content.Length > 100000)
             {
-                return content.Substring(0, 100000) + $"\n\n[Content truncated - total length: {content.Length:N0} characters. Use PreviewFilingSections and GetFilingSections for targeted extraction.]";
+                var truncated = content.Substring(0, 100000) + $"\n\n[Content truncated - total length: {content.Length:N0} characters. Use PreviewFilingSections and GetFilingSections for targeted extraction.]";
+                return ToolResults.Text(truncated, new FilingDocumentResult(accessionNumber, resolvedFormat, true, truncated));
             }
 
-            return content;
+            return ToolResults.Text(content, new FilingDocumentResult(accessionNumber, resolvedFormat, false, content));
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -225,9 +194,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Preview Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Preview Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(PreviewSectionsResult))]
     [Description("Preview available sections in a SEC filing WITHOUT full content. Returns section IDs, titles, and brief snippets. Use this FIRST to discover sections, then use GetFilingSections with the IDs to get actual content.")]
-    public async Task<string> PreviewFilingSections(
+    public async Task<CallToolResult> PreviewFilingSections(
         [Description("The filing accession number")] string accessionNumber,
         [Description("Optional: Company ticker symbol or CIK")] string? tickerOrCik = null,
         CancellationToken cancellationToken = default)
@@ -245,21 +214,14 @@ internal class FilingDetailsTools
 
             if (result?.Preview == null || result.Preview.Count == 0)
             {
-                return "No sections found in this filing.";
+                return ToolResults.Text("No sections found in this filing.", new PreviewSectionsResult(0, []));
             }
 
-            var summary = new
-            {
-                TotalSections = result.Preview.Count,
-                Sections = result.Preview.Select(s => new
-                {
-                    AnchorId = s.AnchorTargetId,
-                    Title = s.Label,
-                    Preview = s.Snippet
-                }).ToList()
-            };
+            var summary = new PreviewSectionsResult(
+                result.Preview.Count,
+                result.Preview.Select(s => new SectionPreviewItem(s.AnchorTargetId, s.Label, s.Snippet)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -273,9 +235,9 @@ internal class FilingDetailsTools
         }
     }
 
-    [McpServerTool(Title = "Get Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Filing Sections", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FilingSectionsOutput))]
     [Description("Retrieve FULL CONTENT of specific filing sections by anchor IDs as clean markdown by default. You must call PreviewFilingSections first to get the anchor IDs. Pass the IDs you want to extract.")]
-    public async Task<string> GetFilingSections(
+    public async Task<CallToolResult> GetFilingSections(
         [Description("The filing accession number")] string accessionNumber,
         [Description("List of section anchor IDs to retrieve (from PreviewFilingSections)")] string[] anchorIds,
         [Description("Optional: Company ticker symbol or CIK")] string? tickerOrCik = null,
@@ -304,22 +266,17 @@ internal class FilingDetailsTools
 
             if (merge && !string.IsNullOrEmpty(result.MergedContent))
             {
-                return result.MergedContent;
+                return ToolResults.Text(result.MergedContent, new FilingSectionsOutput(accessionNumber, true, result.MergedContent, []));
             }
 
             if (result.Sections != null && result.Sections.Count > 0)
             {
-                var sections = result.Sections.Select(s => new
-                {
-                    AnchorId = s.AnchorTargetId,
-                    Title = s.Label,
-                    Content = s.Content
-                }).ToList();
+                var sections = result.Sections.Select(s => new SectionContentItem(s.AnchorTargetId, s.Label, s.Content)).ToList();
 
-                return JsonSerializer.Serialize(sections, new JsonSerializerOptions { WriteIndented = true });
+                return ToolResults.Json(sections, new FilingSectionsOutput(accessionNumber, merge, null, sections));
             }
 
-            return "No sections found matching the provided anchor IDs.";
+            return ToolResults.Text("No sections found matching the provided anchor IDs.", new FilingSectionsOutput(accessionNumber, merge, null, []));
         }
         catch (SecEdgarAccessDeniedException ex)
         {

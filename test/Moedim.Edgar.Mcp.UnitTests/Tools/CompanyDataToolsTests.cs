@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Mcp.Tools;
 using Moedim.Edgar.Models.Data;
@@ -16,6 +17,8 @@ public class CompanyDataToolsTests
 
     private CompanyDataTools Create() => new(
         Mock.Of<ICompanyFactsService>(), _concepts.Object, Mock.Of<ICompanyLookupService>(), _frames.Object, _logger);
+
+    private static string Text(CallToolResult result) => result.Content.OfType<TextContentBlock>().Single().Text;
 
     private static FrameQuery SampleFrame(int count) => new()
     {
@@ -34,7 +37,7 @@ public class CompanyDataToolsTests
         _frames.Setup(f => f.GetFrameAsync("us-gaap", "Revenues", "USD", FramePeriod.Annual(2023), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SampleFrame(3));
 
-        var json = await Create().GetFrame("Revenues", 2023);
+        var json = Text(await Create().GetFrame("Revenues", 2023));
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -61,7 +64,7 @@ public class CompanyDataToolsTests
         _frames.Setup(f => f.GetFrameAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<FramePeriod>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SampleFrame(250));
 
-        var json = await Create().GetFrame("Revenues", 2023, maxResults: requested);
+        var json = Text(await Create().GetFrame("Revenues", 2023, maxResults: requested));
 
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("Data").GetArrayLength().Should().Be(expected);
@@ -116,7 +119,7 @@ public class CompanyDataToolsTests
     {
         _concepts.Setup(c => c.QueryAsync(320193, "us-gaap", "Revenues", It.IsAny<CancellationToken>())).ReturnsAsync(SampleConcept());
 
-        var json = await Create().GetCompanyConcept(320193, "Revenues");
+        var json = Text(await Create().GetCompanyConcept(320193, "Revenues"));
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -132,7 +135,7 @@ public class CompanyDataToolsTests
     {
         _concepts.Setup(c => c.QueryAsync(320193, "us-gaap", "Revenues", It.IsAny<CancellationToken>())).ReturnsAsync(SampleConcept());
 
-        var json = await Create().GetCompanyConcept(320193, "Revenues", deduplicate: true);
+        var json = Text(await Create().GetCompanyConcept(320193, "Revenues", deduplicate: true));
 
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("DataPointCount").GetInt32().Should().Be(2);
@@ -150,7 +153,7 @@ public class CompanyDataToolsTests
             .Select(i => new FactDataPoint { Unit = "USD", End = new DateTime(2000 + i, 12, 31), Filed = new DateTime(2000 + i, 1, 1) }).ToArray();
         _concepts.Setup(c => c.QueryAsync(1, "us-gaap", "T", It.IsAny<CancellationToken>())).ReturnsAsync(concept);
 
-        var json = await Create().GetCompanyConcept(1, "T");
+        var json = Text(await Create().GetCompanyConcept(1, "T"));
 
         using var doc = JsonDocument.Parse(json);
         doc.RootElement.GetProperty("DataPointCount").GetInt32().Should().Be(9);

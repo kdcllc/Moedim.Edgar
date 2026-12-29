@@ -44,6 +44,10 @@ dotnet pack src/Moedim.Mcp.Template/Moedim.Mcp.Template.csproj -c Release
 - `hello(name?)` — simple greeting
 - `utcNow()` — returns current UTC timestamp
 
+## Structured output
+
+`getServerTime()` returns a typed `ServerTimeResult` record. Setting `UseStructuredContent = true` on `[McpServerTool]` makes the server publish a JSON output schema for the return type and send the result as structured content (alongside the text content) so clients can consume typed data.
+
 ## MCP client wiring
 
 See .vscode/mcp.json for a ready-to-use configuration pointing at the stdio server.

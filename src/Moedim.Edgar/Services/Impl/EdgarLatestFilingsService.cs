@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Fillings;
@@ -7,7 +11,7 @@ namespace Moedim.Edgar.Services.Impl;
 /// <summary>
 /// Service implementation for searching latest SEC Edgar filings
 /// </summary>
-public class EdgarLatestFilingsService(ISecEdgarClient client, ILogger<EdgarLatestFilingsService>? logger = null) : IEdgarLatestFilingsService
+public partial class EdgarLatestFilingsService(ISecEdgarClient client, ILogger<EdgarLatestFilingsService>? logger = null) : IEdgarLatestFilingsService
 {
     private readonly ISecEdgarClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly ILogger<EdgarLatestFilingsService>? _logger = logger;
@@ -20,25 +24,33 @@ public class EdgarLatestFilingsService(ISecEdgarClient client, ILogger<EdgarLate
         var url = BuildSearchUrl(query);
         _logger?.LogDebug("Searching latest Edgar filings: {Url}", url);
 
-        var html = await _client.GetAsync(url, cancellationToken);
-        return ParseLatestFilings(html);
+        var feed = await _client.GetAsync(url, cancellationToken);
+        return ParseLatestFilings(feed);
     }
 
-    private string BuildSearchUrl(EdgarLatestFilingsQuery query)
+    private static readonly XNamespace Atom = "http://www.w3.org/2005/Atom";
+
+    [GeneratedRegex(@"^\s*(?<form>.+?)\s+-\s+(?<name>.+?)\s+\((?<cik>\d{1,10})\)(?:\s+\([^)]*\))?\s*$")]
+    private static partial Regex TitleRegex();
+
+    [GeneratedRegex(@"Filed:\s*(\d{4}-\d{2}-\d{2})")]
+    private static partial Regex FiledRegex();
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
+
+    private static string BuildSearchUrl(EdgarLatestFilingsQuery query)
     {
-        var url = "https://www.sec.gov/cgi-bin/browse-edgar?";
+        var type = string.IsNullOrWhiteSpace(query.FormType) ? string.Empty : Uri.EscapeDataString(query.FormType.Trim());
 
-        if (!string.IsNullOrWhiteSpace(query.FormType))
+        var owner = query.OwnershipFilter switch
         {
-            url += $"&type={query.FormType}";
-        }
-
-        url += query.OwnershipFilter switch
-        {
-            EdgarSearchOwnershipFilter.Exclude => "&owner=exclude",
-            EdgarSearchOwnershipFilter.Include => "&owner=include",
-            EdgarSearchOwnershipFilter.Only => "&owner=only",
-            _ => "&owner=include"
+            EdgarSearchOwnershipFilter.Exclude => "exclude",
+            EdgarSearchOwnershipFilter.Only => "only",
+            _ => "include"
         };
 
         var count = query.ResultsPerPage switch
@@ -50,135 +62,52 @@ public class EdgarLatestFilingsService(ISecEdgarClient client, ILogger<EdgarLate
             EdgarSearchResultsPerPage.Entries100 => 100,
             _ => 40
         };
-        url += $"&count={count}";
-        url += "&action=getcurrent";
 
-        return url;
+        return $"https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type={type}&company=&dateb=&owner={owner}&start=0&count={count}&output=atom";
     }
 
-    private EdgarLatestFilingResult[] ParseLatestFilings(string html)
+    private EdgarLatestFilingResult[] ParseLatestFilings(string feed)
     {
-        // Check for no results
-        if (html.ToLower().Contains("no matching filings"))
+        XDocument doc;
+        try
         {
-            return Array.Empty<EdgarLatestFilingResult>();
+            doc = XDocument.Parse(feed);
+        }
+        catch (XmlException ex)
+        {
+            throw new FormatException("The latest filings response is not well-formed Atom XML.", ex);
         }
 
         var results = new List<EdgarLatestFilingResult>();
-
-        // Find the table
-        var tableStart = html.IndexOf("File/Film No");
-        var tableEnd = html.IndexOf("</table>", tableStart + 1);
-
-        if (tableStart == -1 || tableEnd == -1)
+        foreach (var entry in doc.Descendants(Atom + "entry"))
         {
-            return Array.Empty<EdgarLatestFilingResult>();
-        }
-
-        var tableHtml = html.Substring(tableStart, tableEnd - tableStart);
-
-        // Extract entity titles (they're in special rows with links)
-        var titleRows = tableHtml.Split(new[] { "<tr>" }, StringSplitOptions.RemoveEmptyEntries);
-        var titles = new List<string>();
-
-        foreach (var row in titleRows)
-        {
-            var bgIndex = row.IndexOf("<td bg");
-            if (bgIndex == -1) continue;
-
-            var hrefIndex = row.IndexOf("href", bgIndex);
-            if (hrefIndex == -1) continue;
-
-            var textStart = row.IndexOf(">", hrefIndex) + 1;
-            var textEnd = row.IndexOf("<", textStart);
-
-            if (textStart > 0 && textEnd > textStart)
+            var title = (string?)entry.Element(Atom + "title") ?? string.Empty;
+            var match = TitleRegex().Match(title);
+            if (!match.Success || !long.TryParse(match.Groups["cik"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var cik))
             {
-                titles.Add(row.Substring(textStart, textEnd - textStart));
-            }
-        }
-
-        if (titles.Count > 0)
-        {
-            titles.RemoveAt(0); // Remove the header
-        }
-
-        // Extract filing data
-        var dataRows = tableHtml.Split(new[] { "<tr nowrap" }, StringSplitOptions.None);
-
-        for (int i = 1; i < dataRows.Length && i <= titles.Count; i++)
-        {
-            var result = new EdgarLatestFilingResult();
-            var rowHtml = dataRows[i];
-
-            // Parse entity title and CIK
-            var title = titles[i - 1];
-            var parenIndex = title.IndexOf('(');
-            if (parenIndex > 0)
-            {
-                result.EntityTitle = title.Substring(0, parenIndex).Trim();
-
-                var cikStart = parenIndex + 1;
-                var cikEnd = title.IndexOf(')', cikStart);
-                if (cikEnd > cikStart)
-                {
-                    var cikStr = title.Substring(cikStart, cikEnd - cikStart).Trim();
-                    if (long.TryParse(cikStr, out var cik))
-                    {
-                        result.EntityCik = cik;
-                    }
-                }
+                _logger?.LogDebug("Skipping latest filings entry with unparsable title: {Title}", title);
+                continue;
             }
 
-            // Split into columns
-            var cols = rowHtml.Split(new[] { "<td" }, StringSplitOptions.None);
-
-            if (cols.Length > 5)
+            var summary = (string?)entry.Element(Atom + "summary") ?? string.Empty;
+            var result = new EdgarLatestFilingResult
             {
-                // Filing type (column 1)
-                result.Filing = ExtractText(cols[1]);
+                Filing = (string?)entry.Element(Atom + "category")?.Attribute("term"),
+                EntityTitle = match.Groups["name"].Value.Trim(),
+                EntityCik = cik,
+                DocumentsUrl = (string?)entry.Element(Atom + "link")?.Attribute("href"),
+                Description = WhitespaceRegex().Replace(TagRegex().Replace(summary, " "), " ").Trim()
+            };
 
-                // Documents URL (column 2)
-                var hrefIndex = cols[2].IndexOf("a href");
-                if (hrefIndex != -1)
-                {
-                    var urlStart = cols[2].IndexOf('"', hrefIndex) + 1;
-                    var urlEnd = cols[2].IndexOf('"', urlStart);
-                    if (urlStart > 0 && urlEnd > urlStart)
-                    {
-                        var url = cols[2].Substring(urlStart, urlEnd - urlStart);
-                        result.DocumentsUrl = "https://www.sec.gov" + url;
-                    }
-                }
-
-                // Description (column 3)
-                var desc = ExtractText(cols[3]);
-                desc = desc.Replace("<br>", " ").Replace("&nbsp;", " ");
-                result.Description = desc;
-
-                // Filing date (column 5)
-                var dateStr = ExtractText(cols[5]);
-                if (DateTime.TryParse(dateStr, out var filingDate))
-                {
-                    result.FilingDate = filingDate;
-                }
-
-                results.Add(result);
+            var filed = FiledRegex().Match(TagRegex().Replace(summary, " "));
+            if (filed.Success && DateTime.TryParseExact(filed.Groups[1].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                result.FilingDate = date;
             }
+
+            results.Add(result);
         }
 
         return results.ToArray();
-    }
-
-    private string ExtractText(string html)
-    {
-        var start = html.IndexOf('>');
-        if (start == -1) return string.Empty;
-
-        var end = html.IndexOf("</td", start + 1);
-        if (end == -1) end = html.IndexOf('<', start + 1);
-        if (end == -1) end = html.Length;
-
-        return html.Substring(start + 1, end - start - 1).Trim();
     }
 }

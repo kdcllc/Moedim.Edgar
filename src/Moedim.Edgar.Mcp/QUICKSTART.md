@@ -140,6 +140,13 @@ The `.vscode/mcp.json` file is already configured for local development:
 - `preview_filing_sections` - List the sections in a filing
 - `get_filing_sections` - Extract specific sections
 
+### Filing Index, Ownership and Full-Text Search (5 tools)
+- `get_filing_index` - List every file in a filing's EDGAR directory
+- `get_daily_index` - List all filings made on one day from the EDGAR daily index
+- `get_insider_transactions` - Parse a Form 3, 4 or 5 insider ownership filing
+- `get_13f_holdings` - Parse a Form 13F-HR institutional holdings report
+- `search_full_text` - Search the text of EDGAR filings (undocumented SEC endpoint that may change without notice)
+
 See [TOOLS.md](TOOLS.md) for comprehensive documentation.
 
 ## Environment Variables

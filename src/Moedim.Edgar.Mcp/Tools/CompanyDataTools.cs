@@ -1,8 +1,9 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Moedim.Edgar.Mcp.Tools.Results;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Data;
 using Moedim.Edgar.Services;
@@ -35,9 +36,9 @@ internal class CompanyDataTools
         _logger = logger;
     }
 
-    [McpServerTool(Title = "Get CIK from Symbol", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get CIK from Symbol", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CikLookupResult))]
     [Description("Looks up a company's CIK (Central Index Key) from its trading symbol. The CIK is required for most other EDGAR operations.")]
-    public async Task<string> GetCikFromSymbol(
+    public async Task<CallToolResult> GetCikFromSymbol(
         [Description("The stock trading symbol (e.g., 'AAPL', 'MSFT', 'TSLA')")] string symbol,
         CancellationToken cancellationToken = default)
     {
@@ -45,7 +46,7 @@ internal class CompanyDataTools
         {
             _logger.LogInformation("Looking up CIK for symbol: {Symbol}", symbol);
             var cik = await _companyLookupService.GetCikFromSymbolAsync(symbol, cancellationToken);
-            return $"CIK for {symbol}: {cik}";
+            return ToolResults.Text($"CIK for {symbol}: {cik}", new CikLookupResult(symbol, cik));
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -59,9 +60,9 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool(Title = "Get Company Facts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Company Facts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CompanyFactsResult))]
     [Description("Retrieves all financial facts for a company from SEC EDGAR. Returns comprehensive financial data including US-GAAP concepts, custom company facts, and historical data points.")]
-    public async Task<string> GetCompanyFacts(
+    public async Task<CallToolResult> GetCompanyFacts(
         [Description("The Central Index Key (CIK) of the company. Can be obtained using GetCikFromSymbol.")] int cik,
         CancellationToken cancellationToken = default)
     {
@@ -70,21 +71,17 @@ internal class CompanyDataTools
             _logger.LogInformation("Querying company facts for CIK: {CIK}", cik);
             var facts = await _companyFactsService.QueryAsync(cik, cancellationToken);
 
-            var summary = new
-            {
-                CompanyName = facts.EntityName,
-                CIK = facts.CIK,
-                FactCount = facts.Facts?.Length ?? 0,
-                Facts = facts.Facts?.Take(10).Select(f => new
-                {
+            var summary = new CompanyFactsResult(
+                facts.EntityName,
+                facts.CIK,
+                facts.Facts?.Length ?? 0,
+                facts.Facts?.Take(10).Select(f => new CompanyFactSummary(
                     f.Tag,
                     f.Label,
                     f.Description,
-                    DataPointCount = f.DataPoints?.Length ?? 0
-                }).ToList()
-            };
+                    f.DataPoints?.Length ?? 0)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -98,9 +95,9 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool(Title = "Get Company Concept", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Company Concept", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CompanyConceptResult))]
     [Description("Retrieves a specific financial concept (like Revenues, Assets, NetIncome) for a company. Returns historical data points for the requested XBRL tag.")]
-    public async Task<string> GetCompanyConcept(
+    public async Task<CallToolResult> GetCompanyConcept(
         [Description("The Central Index Key (CIK) of the company")] int cik,
         [Description("The XBRL tag name (e.g., 'Revenues', 'Assets', 'NetIncomeLoss', 'EarningsPerShareBasic')")] string tag,
         [Description("The XBRL taxonomy (e.g., 'us-gaap', 'ifrs-full', 'dei', 'srt')")] string taxonomy = "us-gaap",
@@ -118,30 +115,26 @@ internal class CompanyDataTools
                 dataPoints = dataPoints.Deduplicate();
             }
 
-            var summary = new
-            {
-                CompanyName = concept.EntityName,
-                CIK = concept.CIK,
-                Tag = concept.Result?.Tag,
-                Label = concept.Result?.Label,
-                Description = concept.Result?.Description,
-                DataPointCount = dataPoints.Count,
-                RecentDataPoints = dataPoints.OrderByDescending(dp => dp.Filed)
+            var summary = new CompanyConceptResult(
+                concept.EntityName,
+                concept.CIK,
+                concept.Result?.Tag,
+                concept.Result?.Label,
+                concept.Result?.Description,
+                dataPoints.Count,
+                dataPoints.OrderByDescending(dp => dp.Filed)
                     .Take(5)
-                    .Select(dp => new
-                    {
+                    .Select(dp => new ConceptDataPoint(
                         dp.Value,
                         dp.FiscalYear,
-                        Period = dp.Period.ToString(),
+                        dp.Period.ToString(),
                         dp.Filed,
-                        Form = dp.FromForm,
+                        dp.FromForm,
                         dp.Unit,
                         dp.AccessionNumber,
-                        dp.Frame
-                    }).ToList()
-            };
+                        dp.Frame)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -160,9 +153,9 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool(Title = "Get XBRL frame", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get XBRL frame", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FrameResult))]
     [Description("Retrieves one XBRL fact per filer for a calendar period (SEC Frames API), to compare companies on a single concept. Returns the largest values first.")]
-    public async Task<string> GetFrame(
+    public async Task<CallToolResult> GetFrame(
         [Description("The XBRL tag name (e.g., 'Revenues', 'Assets', 'NetIncomeLoss')")] string tag,
         [Description("Calendar year (2000-2100)")] int year,
         [Description("Unit of measure (e.g., 'USD', 'shares', 'USD-per-shares')")] string unit = "USD",
@@ -186,29 +179,25 @@ internal class CompanyDataTools
             _logger.LogInformation("Querying frame {Taxonomy}/{Tag}/{Unit}/{Period}", taxonomy, tag, unit, period);
             var frame = await _framesService.GetFrameAsync(taxonomy, tag, unit, period, cancellationToken);
 
-            var summary = new
-            {
+            var summary = new FrameResult(
                 frame.Taxonomy,
                 frame.Tag,
-                Unit = frame.Uom,
-                Period = frame.Ccp,
+                frame.Uom,
+                frame.Ccp,
                 frame.Label,
-                Count = frame.Pts,
-                Data = frame.Data.OrderByDescending(dp => dp.Val)
+                frame.Pts,
+                frame.Data.OrderByDescending(dp => dp.Val)
                     .Take(Math.Clamp(maxResults, 1, 200))
-                    .Select(dp => new
-                    {
+                    .Select(dp => new FrameDataItem(
                         dp.Cik,
                         dp.EntityName,
-                        Location = dp.Loc,
+                        dp.Loc,
                         dp.Start,
                         dp.End,
-                        Value = dp.Val,
-                        AccessionNumber = dp.Accn
-                    }).ToList()
-            };
+                        dp.Val,
+                        dp.Accn)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -227,13 +216,12 @@ internal class CompanyDataTools
         }
     }
 
-    [McpServerTool(Title = "List Common XBRL Concepts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Title = "List Common XBRL Concepts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(CommonConceptsResult))]
     [Description("Lists common XBRL financial concepts that can be queried. Useful for discovering available financial metrics.")]
-    public string ListCommonConcepts()
+    public CallToolResult ListCommonConcepts()
     {
-        var concepts = new
-        {
-            IncomeStatement = new[]
+        var concepts = new CommonConceptsResult(
+            new[]
             {
                 "Revenues",
                 "CostOfRevenue",
@@ -243,7 +231,7 @@ internal class CompanyDataTools
                 "EarningsPerShareBasic",
                 "EarningsPerShareDiluted"
             },
-            BalanceSheet = new[]
+            new[]
             {
                 "Assets",
                 "AssetsCurrent",
@@ -255,15 +243,15 @@ internal class CompanyDataTools
                 "Inventory",
                 "PropertyPlantAndEquipmentNet"
             },
-            CashFlow = new[]
+            new[]
             {
                 "NetCashProvidedByUsedInOperatingActivities",
                 "NetCashProvidedByUsedInInvestingActivities",
                 "NetCashProvidedByUsedInFinancingActivities",
                 "CashAndCashEquivalentsAtCarryingValue"
             }
-        };
+        );
 
-        return JsonSerializer.Serialize(concepts, new JsonSerializerOptions { WriteIndented = true });
+        return ToolResults.Json(concepts);
     }
 }

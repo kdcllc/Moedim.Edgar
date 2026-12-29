@@ -238,6 +238,11 @@ public class EdgarPrompts
         **Available Tools**:
         - search_company_filings: Search by ticker, form type, count
         - get_latest_filings: Get recent filings across all companies
+        - search_full_text: Search the text of filings by phrase, form, date and CIK (undocumented SEC endpoint)
+        - get_daily_index: List all filings made on one date, optionally one form type
+        - get_filing_index: List the files in one filing's directory
+        - get_insider_transactions: Parse a Form 3/4/5 insider ownership filing
+        - get_13f_holdings: Parse a 13F-HR institutional holdings report
 
         **Approach**:
         1. Define criteria: Which companies? Which forms (10-K/10-Q/8-K)? Time period? Count limit?

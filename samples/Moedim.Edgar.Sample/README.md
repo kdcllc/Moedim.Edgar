@@ -268,6 +268,46 @@ Company: Microsoft Corporation
 ...
 ```
 
+### Filing Index
+
+```bash
+dotnet run -- filing-index <cik> <accession>
+```
+
+Lists the files of a filing folder (name, type, size).
+
+### Daily Index
+
+```bash
+dotnet run -- daily-index <yyyy-MM-dd> [form]
+```
+
+Lists the filings of one day from the SEC daily index, optionally filtered by form (first 20 shown).
+
+### Form 4 (Ownership)
+
+```bash
+dotnet run -- form4 <cik> <accession>
+```
+
+Parses a Form 3/4/5 ownership filing: issuer, reporting owners, transaction and holding counts, first 10 transactions.
+
+### 13F Holdings
+
+```bash
+dotnet run -- 13f <cik> <accession>
+```
+
+Parses a 13F-HR report: manager, period, total value and the first 10 holdings.
+
+### Full-Text Search
+
+```bash
+dotnet run -- search "going concern" 10-K,10-Q
+```
+
+Searches filing text; the optional second argument is a comma-separated list of forms.
+
 ## Common Form Types
 
 | Form | Description |

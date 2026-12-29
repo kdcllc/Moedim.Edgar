@@ -68,6 +68,9 @@ builder.Services
     .WithTools<CompanyDataTools>()
     .WithTools<FilingSearchTools>()
     .WithTools<FilingDetailsTools>()
+    .WithTools<FilingIndexTools>()
+    .WithTools<OwnershipTools>()
+    .WithTools<FullTextSearchTools>()
     .WithPrompts<EdgarPrompts>();
 
 var app = builder.Build();

@@ -75,6 +75,13 @@ public static class EdgarServiceCollectionExtensions
         services.TryAddTransient<IFilingDetailsService, FilingDetailsService>();
         services.TryAddTransient<IFramesService, FramesService>();
         services.TryAddTransient<ISubmissionsService, SubmissionsService>();
+        services.TryAddTransient<IFilingIndexService, FilingIndexService>();
+        services.TryAddTransient<IOwnershipService, OwnershipService>();
+        services.TryAddTransient<IThirteenFService, ThirteenFService>();
+        services.TryAddTransient<IFullTextSearchService>(sp => new FullTextSearchService(
+            sp.GetRequiredService<ISecEdgarClient>(),
+            sp.GetService<ILogger<FullTextSearchService>>(),
+            sp.GetRequiredService<TimeProvider>()));
 
         // Request pacing and 403 cooldown state is shared by every client instance
         services.TryAddSingleton(TimeProvider.System);
