@@ -79,7 +79,7 @@ dotnet run -- list-tools
 
 **Output:**
 ```
-Found 16 tools:
+Found 21 tools:
 
 📦 get_cik_from_symbol
    Looks up a company's CIK (Central Index Key) from its trading symbol...
@@ -294,7 +294,7 @@ Testing Filing Details Tools with accession: 0000320193-23-000077
 
 ---
 
-## Available MCP Tools (16 total)
+## Available MCP Tools (21 total)
 
 ### Company Data Tools (5)
 - `get_cik_from_symbol` - Convert stock symbol to CIK
@@ -317,6 +317,13 @@ Testing Filing Details Tools with accession: 0000320193-23-000077
 - `get_filing_document` - Download complete filing content
 - `preview_filing_sections` - Preview available sections
 - `get_filing_sections` - Retrieve specific sections
+
+### Filing Index, Ownership and Full-Text Search Tools (5)
+- `get_filing_index` - List every file in a filing's EDGAR directory
+- `get_daily_index` - List all filings made on one day from the EDGAR daily index
+- `get_insider_transactions` - Parse a Form 3, 4 or 5 insider ownership filing
+- `get_13f_holdings` - Parse a Form 13F-HR institutional holdings report
+- `search_full_text` - Search the text of EDGAR filings (undocumented SEC endpoint that may change without notice)
 
 ## Available MCP Prompts (6 total)
 

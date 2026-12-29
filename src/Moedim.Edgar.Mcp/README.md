@@ -1,7 +1,7 @@
 # Moedim.Edgar.Mcp - MCP Server for SEC EDGAR Data
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v2.1.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
+[![NuGet](https://img.shields.io/badge/nuget-v2.3.0-blue)](https://www.nuget.org/packages/Moedim.Edgar.Mcp)
 [![License](https://img.shields.io/badge/license-MIT-green)](../../LICENSE)
 
 A Model Context Protocol (MCP) server that provides AI assistants with access to SEC EDGAR filings and financial data. Built with the [ModelContextProtocol](https://www.nuget.org/packages/ModelContextProtocol) C# SDK and the [Moedim.Edgar](https://www.nuget.org/packages/Moedim.Edgar) library.
@@ -22,8 +22,13 @@ A Model Context Protocol (MCP) server that provides AI assistants with access to
 - **🔍 Section Preview** - Browse filing sections before downloading full content
 - **📋 Filing Details** - Get comprehensive metadata about specific filings
 - **🔗 Data Files** - Access structured data files (XML, XBRL, JSON) associated with filings
+- **🗂️ Filing Index and Daily Index** - List a filing's EDGAR directory and the filings made on one day
+- **🧾 Insider Transactions (Form 4)** - Parse Form 3, 4 and 5 ownership filings
+- **🏦 13F Holdings** - Parse Form 13F-HR institutional holdings reports
+- **🔎 Full-Text Search** - Search the text of EDGAR filings
 
 ### Performance & Architecture
+- **Structured Output** - Every tool returns structured content with an output schema; the text output is unchanged
 - **💾 Built-in Caching** - Automatic file-based caching to reduce API calls and improve performance
 - **🤖 Guided Workflows** - 6 pre-built prompts for common financial analysis patterns
 - **Type-Safe** - Built on strongly-typed models with full async/await support
@@ -49,7 +54,7 @@ Create or update `.vscode/mcp.json` in your workspace:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "2.1.0",
+        "2.3.0",
         "--yes"
       ]
     }
@@ -70,7 +75,7 @@ Create or update `.mcp.json` in your solution directory:
       "args": [
         "Moedim.Edgar.Mcp",
         "--version",
-        "2.1.0",
+        "2.3.0",
         "--yes"
       ]
     }
@@ -145,7 +150,7 @@ dotnet nuget push bin/Release/*.nupkg \
 
 ## Available Tools
 
-The MCP server provides 16 tools organized into functional categories:
+The MCP server provides 21 tools organized into functional categories:
 
 ### Company Data (5 tools)
 - `get_cik_from_symbol` - Convert ticker symbol to CIK number
@@ -168,6 +173,13 @@ The MCP server provides 16 tools organized into functional categories:
 - `get_filing_document` - Download complete filing as Markdown or HTML
 - `preview_filing_sections` - List available sections in a filing
 - `get_filing_sections` - Extract specific sections from a filing
+
+### Filing Index, Ownership and Full-Text Search (5 tools)
+- `get_filing_index` - List every file in a filing's EDGAR directory
+- `get_daily_index` - List all filings made on one day from the EDGAR daily index
+- `get_insider_transactions` - Parse a Form 3, 4 or 5 insider ownership filing
+- `get_13f_holdings` - Parse a Form 13F-HR institutional holdings report
+- `search_full_text` - Search the text of EDGAR filings (undocumented SEC endpoint that may change without notice)
 
 See [TOOLS.md](TOOLS.md) for detailed documentation of all available tools.
 

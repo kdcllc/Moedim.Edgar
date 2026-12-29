@@ -1,9 +1,10 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Moedim.Edgar.Mcp.Tools.Results;
 using Moedim.Edgar.Client;
 using Moedim.Edgar.Models.Fillings;
 using Moedim.Edgar.Services;
@@ -30,9 +31,9 @@ internal class FilingSearchTools
         _logger = logger;
     }
 
-    [McpServerTool(Title = "Search Company Filings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Search Company Filings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(SearchFilingsResult))]
     [Description("Searches for SEC filings by company symbol or CIK. Returns paginated results with filing metadata including dates, forms, and document URLs.")]
-    public async Task<string> SearchCompanyFilings(
+    public async Task<CallToolResult> SearchCompanyFilings(
         [Description("Company stock symbol (e.g., 'AAPL') or CIK number")] string symbol,
         [Description("Optional: Filter by form type (e.g., '10-K', '10-Q', '8-K', '13F')")] string? formType = null,
         [Description("Optional: Page size, 1-100 (default: 10)")] int maxResults = 10,
@@ -94,9 +95,9 @@ internal class FilingSearchTools
         }
     }
 
-    [McpServerTool(Title = "Get Latest Filings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Latest Filings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(LatestFilingsResult))]
     [Description("Retrieves the latest SEC filings across all companies. Useful for monitoring recent regulatory activity.")]
-    public async Task<string> GetLatestFilings(
+    public async Task<CallToolResult> GetLatestFilings(
         [Description("Optional: Filter by form type (e.g., '10-K', '10-Q', '8-K')")] string? formType = null,
         CancellationToken cancellationToken = default)
     {
@@ -111,21 +112,17 @@ internal class FilingSearchTools
 
             var results = await _latestFilingsService.SearchAsync(query, cancellationToken);
 
-            var summary = new
-            {
-                ResultCount = results?.Length ?? 0,
-                Filings = results?.Select(r => new
-                {
-                    CompanyName = r.EntityTitle,
-                    CIK = r.EntityCik,
-                    FormType = r.Filing,
-                    FilingDate = r.FilingDate,
-                    Description = r.Description,
-                    DocumentsUrl = r.DocumentsUrl
-                }).ToList()
-            };
+            var summary = new LatestFilingsResult(
+                results?.Length ?? 0,
+                results?.Select(r => new LatestFilingItem(
+                    r.EntityTitle,
+                    r.EntityCik,
+                    r.Filing,
+                    r.FilingDate,
+                    r.Description,
+                    r.DocumentsUrl)).ToList());
 
-            return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+            return ToolResults.Json(summary);
         }
         catch (SecEdgarAccessDeniedException ex)
         {
@@ -139,9 +136,9 @@ internal class FilingSearchTools
         }
     }
 
-    [McpServerTool(Title = "Get Next Filings Page", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true)]
+    [McpServerTool(Title = "Get Next Filings Page", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(SearchFilingsResult))]
     [Description("Gets the next page of filing search results using the cursor from a previous search.")]
-    public async Task<string> GetNextFilingsPage(
+    public async Task<CallToolResult> GetNextFilingsPage(
         [Description("The opaque NextCursor token returned from a previous search")] string cursor,
         CancellationToken cancellationToken = default)
     {
@@ -170,48 +167,48 @@ internal class FilingSearchTools
         }
     }
 
-    [McpServerTool(Title = "List Common Form Types", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Title = "List Common Form Types", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(CommonFormTypesResult))]
     [Description("Lists common SEC form types and their purposes. Useful for understanding what type of information each filing contains.")]
-    public string ListCommonFormTypes()
+    public CallToolResult ListCommonFormTypes()
     {
-        var forms = new
-        {
-            AnnualReports = new[]
+        var forms = new CommonFormTypesResult(
+            new FormTypeInfo[]
             {
-                new { Form = "10-K", Description = "Annual report with comprehensive financial information" },
-                new { Form = "20-F", Description = "Annual report for foreign private issuers" }
+                new FormTypeInfo("10-K", "Annual report with comprehensive financial information"),
+                new FormTypeInfo("20-F", "Annual report for foreign private issuers")
             },
-            QuarterlyReports = new[]
+            new FormTypeInfo[]
             {
-                new { Form = "10-Q", Description = "Quarterly report with unaudited financial statements" },
-                new { Form = "6-K", Description = "Report of foreign private issuer" }
+                new FormTypeInfo("10-Q", "Quarterly report with unaudited financial statements"),
+                new FormTypeInfo("6-K", "Report of foreign private issuer")
             },
-            CurrentReports = new[]
+            new FormTypeInfo[]
             {
-                new { Form = "8-K", Description = "Current report for material events or corporate changes" }
+                new FormTypeInfo("8-K", "Current report for material events or corporate changes")
             },
-            Ownership = new[]
+            new FormTypeInfo[]
             {
-                new { Form = "13F", Description = "Quarterly holdings report for institutional investment managers" },
-                new { Form = "13D", Description = "Beneficial ownership report (>5% stake)" },
-                new { Form = "13G", Description = "Beneficial ownership report (passive investors)" },
-                new { Form = "4", Description = "Statement of changes in beneficial ownership" }
+                new FormTypeInfo("13F", "Quarterly holdings report for institutional investment managers"),
+                new FormTypeInfo("13D", "Beneficial ownership report (>5% stake)"),
+                new FormTypeInfo("13G", "Beneficial ownership report (passive investors)"),
+                new FormTypeInfo("4", "Statement of changes in beneficial ownership")
             },
-            ProxyStatements = new[]
+            new FormTypeInfo[]
             {
-                new { Form = "DEF 14A", Description = "Definitive proxy statement" },
-                new { Form = "DEFA14A", Description = "Additional proxy soliciting materials" }
+                new FormTypeInfo("DEF 14A", "Definitive proxy statement"),
+                new FormTypeInfo("DEFA14A", "Additional proxy soliciting materials")
             },
-            Registration = new[]
+            new FormTypeInfo[]
             {
-                new { Form = "S-1", Description = "Registration statement for securities" },
-                new { Form = "S-3", Description = "Simplified registration form" },
-                new { Form = "S-4", Description = "Registration for business combinations" }
+                new FormTypeInfo("S-1", "Registration statement for securities"),
+                new FormTypeInfo("S-3", "Simplified registration form"),
+                new FormTypeInfo("S-4", "Registration for business combinations")
             }
-        };
+        );
 
-        return JsonSerializer.Serialize(forms, new JsonSerializerOptions { WriteIndented = true });
+        return ToolResults.Json(forms);
     }
+
     private static bool TryParseDate(string? value, out DateTime? date)
     {
         date = null;
@@ -230,27 +227,23 @@ internal class FilingSearchTools
         return true;
     }
 
-    private static string SerializeSearchResponse(EdgarSearchResponse response)
+    private static CallToolResult SerializeSearchResponse(EdgarSearchResponse response)
     {
-        var summary = new
-        {
-            TotalResults = response.Results.Length,
-            HasMore = response.HasNextPage,
-            NextCursor = response.NextCursor,
-            Filings = response.Results.Select(result => new
-            {
-                FormType = result.Filing,
-                FilingDate = result.FilingDate,
-                Description = result.Description,
-                AccessionNumber = result.AccessionNumber,
-                DocumentsUrl = result.DocumentsUrl,
-                PrimaryDocumentUrl = result.PrimaryDocumentUrl,
-                InteractiveDataUrl = result.InteractiveDataUrl,
-                Items = result.Items,
-                IsXbrl = result.IsXbrl
-            }).ToList()
-        };
+        var summary = new SearchFilingsResult(
+            response.Results.Length,
+            response.HasNextPage,
+            response.NextCursor,
+            response.Results.Select(result => new SearchFilingItem(
+                result.Filing,
+                result.FilingDate,
+                result.Description,
+                result.AccessionNumber,
+                result.DocumentsUrl,
+                result.PrimaryDocumentUrl,
+                result.InteractiveDataUrl,
+                result.Items,
+                result.IsXbrl)).ToList());
 
-        return JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
+        return ToolResults.Json(summary);
     }
 }

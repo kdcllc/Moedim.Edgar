@@ -3,7 +3,7 @@
 C# .NET library for accessing the Security Exchange Commission's EDGAR database with modern async/await patterns and dependency injection support.
 
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/kdcllc/Moedim.Edgar/actions)
-[![NuGet](https://img.shields.io/badge/nuget-v2.1.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
+[![NuGet](https://img.shields.io/badge/nuget-v2.3.0-blue)](https://www.nuget.org/packages/Moedim.Edgar)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![Stand With Israel](https://raw.githubusercontent.com/kdcllc/Moedim.Mapper/main/img/IStandWithIsrael.png)
@@ -11,6 +11,8 @@ C# .NET library for accessing the Security Exchange Commission's EDGAR database 
 > "Moedim" is a Hebrew word that translates to "feast" or "appointed time."
 > "Appointed times" refers to HaShem's festivals in Vayikra/Leviticus 23rd.
 > The feasts are "signals and signs" to help us know what is on the heart of HaShem.
+
+Documentation site: https://kdcllc.github.io/Moedim.Edgar/
 
 ## Features
 
@@ -27,6 +29,10 @@ C# .NET library for accessing the Security Exchange Commission's EDGAR database 
 - **🔍 Section Preview** - Browse filing sections before downloading full content
 - **📊 XBRL Frames and Taxonomies** - Compare companies with the SEC Frames API, query non-us-gaap taxonomies, and deduplicate fact data points
 - **💾 Built-in Caching** - Automatic caching to reduce API calls and improve performance
+- **🗂️ Filing Indexes** - List a filing's EDGAR directory (Archives `index.json`) and read the daily index
+- **🧾 Insider Transactions** - Parse Section 16 ownership filings (Forms 3, 4, 5)
+- **🏦 13F Holdings** - Parse Form 13F-HR institutional holdings reports
+- **🔎 Full-Text Search** - Search the text of EDGAR filings (uses an undocumented SEC endpoint)
 - **🤖 MCP Server** - Model Context Protocol server for LLM integration (included in Moedim.Edgar.Mcp package)
 
 ## Hire me
@@ -92,12 +98,12 @@ For AI assistant integration via Model Context Protocol (MCP), install the compa
 
 ```bash
 # Install via dnx (recommended)
-dnx Moedim.Edgar.Mcp --version 2.1.0 --yes
+dnx Moedim.Edgar.Mcp --version 2.3.0 --yes
 ```
 
 The MCP server provides:
 
-- **16 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction)
+- **21 tools** for accessing SEC EDGAR data (company facts, filing search, document retrieval, section extraction, filing and daily indexes, insider transactions, 13F holdings, full-text search)
 - **6 guided prompts** for structured analysis workflows (company assessment, peer comparison, change tracking, and more)
 
 See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for full documentation.
@@ -314,6 +320,7 @@ Each result also carries `ReportDate`, `AcceptanceDateTime`, `PrimaryDocument`, 
 
 - Every request, including retries, passes through a shared rate limiter (`MaxRequestsPerSecond`).
 - HTTP 403 is never retried. It throws `SecEdgarAccessDeniedException` and opens a cooldown (`AccessDeniedCooldown`, default 10 minutes) during which no requests are sent.
+- Exception: an Archives (`www.sec.gov/Archives/`) 403 whose body is SEC's S3 `AccessDenied` XML means the file does not exist. It raises `SecEdgarException` (NotFound) and does not open the cooldown.
 
 ```csharp
 try
@@ -371,7 +378,7 @@ Network errors and HTTP 408, 429 and 5xx responses are retried; HTTP 403 is not.
   - `Models/` - Data models and query types
   - `DependencyInjection/` - Dependency injection extensions
 - **Moedim.Edgar.Mcp** - Model Context Protocol server for AI assistant integration
-  - `Tools/` - MCP tool implementations (16 tools)
+  - `Tools/` - MCP tool implementations (21 tools)
   - `Prompts/` - Guided analysis workflows (6 prompts)
   - See [src/Moedim.Edgar.Mcp/README.md](src/Moedim.Edgar.Mcp/README.md) for details
 
@@ -388,6 +395,10 @@ Network errors and HTTP 408, 429 and 5xx responses are retried; HTTP 403 is not.
 - **ISubmissionsService** - Service for reading the SEC submissions JSON
 - **IEdgarLatestFilingsService** - Service for retrieving latest filings
 - **IFilingDetailsService** - Service for retrieving filing details, documents, and sections
+- **IFilingIndexService** - Service for reading EDGAR Archives directory listings and daily index files
+- **IOwnershipService** - Service for fetching and parsing Section 16 ownership documents (Forms 3, 4, 5)
+- **IThirteenFService** - Service for fetching and parsing Form 13F-HR institutional holdings reports
+- **IFullTextSearchService** - Service for searching the text of EDGAR filings (undocumented SEC endpoint that may change without notice)
 - **ICacheService** - Service for caching SEC EDGAR data (implemented as LocalFileCache)
 
 ### New Features (v1.1.0)

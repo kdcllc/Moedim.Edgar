@@ -101,6 +101,11 @@ static void ShowHelp()
     Console.WriteLine("  - get_filing_details          Get filing details");
     Console.WriteLine("  - preview_filing_sections     Preview filing sections");
     Console.WriteLine("  - get_filing_sections         Get specific filing sections");
+    Console.WriteLine("  - get_filing_index            List the files of a filing folder");
+    Console.WriteLine("  - get_daily_index             List filings of a day from the daily index");
+    Console.WriteLine("  - get_insider_transactions    Parse a Form 3/4/5 ownership filing");
+    Console.WriteLine("  - get_13f_holdings            Parse a 13F-HR report");
+    Console.WriteLine("  - search_full_text            Full-text search across filings");
     Console.WriteLine("  - And 7 more tools...");
     Console.WriteLine();
     Console.WriteLine("MCP Server Prompts:");

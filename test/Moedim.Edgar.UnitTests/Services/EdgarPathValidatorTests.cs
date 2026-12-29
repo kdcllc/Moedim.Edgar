@@ -61,4 +61,53 @@ public class EdgarPathValidatorTests
         ex.Message.Should().StartWith("Invalid taxonomy value.");
         client.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData("0000320193-24-000123", "0000320193-24-000123")]
+    [InlineData("000032019324000123", "0000320193-24-000123")]
+    [InlineData("  0000320193-24-000123\t", "0000320193-24-000123")]
+    [InlineData(" 000032019324000123 ", "0000320193-24-000123")]
+    public void NormalizeAccessionNumber_ValidValues_ReturnDashedForm(string input, string expected)
+    {
+        EdgarPathValidator.NormalizeAccessionNumber(input, "accessionNumber").Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("00003201932400012")]
+    [InlineData("0000320193-24-00012a")]
+    [InlineData("00003201932-4-000123")]
+    [InlineData("0000320193-2-4000123")]
+    [InlineData("abcdefghijklmnopqr")]
+    [InlineData("٠٠٠٠٣٢٠١٩٣٢٤٠٠٠١٢٣")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void NormalizeAccessionNumber_InvalidValues_ThrowArgumentException(string? input)
+    {
+        var act = () => EdgarPathValidator.NormalizeAccessionNumber(input!, "accessionNumber");
+
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("accessionNumber");
+    }
+
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(320193L)]
+    [InlineData(9_999_999_999L)]
+    public void ValidateCik_InRange_DoesNotThrow(long cik)
+    {
+        var act = () => EdgarPathValidator.ValidateCik(cik, "cik");
+
+        act.Should().NotThrow();
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-5L)]
+    [InlineData(10_000_000_000L)]
+    public void ValidateCik_OutOfRange_ThrowsArgumentOutOfRange(long cik)
+    {
+        var act = () => EdgarPathValidator.ValidateCik(cik, "cik");
+
+        act.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("cik");
+    }
 }
